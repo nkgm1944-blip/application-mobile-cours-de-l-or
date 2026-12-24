@@ -1,0 +1,25 @@
+{
+  "name": "or-live",
+  "version": "1.0.0",
+  "description": "Valeur en direct des pièces d’or",
+  "scripts": {
+    "dev": "node dev-server.js",
+    "vendor": "node scripts/vendor.mjs",
+    "predev": "npm run vendor"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "yahoo-finance2": "^4.0.6",
+    "zod": "^4.6.7"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "browser-image-compression": "^2.0.2",
+    "chart.js": "^4.6.3",
+    "fuse.js": "^7.5.0"
+  }
+}

@@ -1,0 +1,119 @@
+// =====================================================================
+//  POST /api/identify   (fonction serveur)
+//  Corps JSON : { avers: "<base64 jpeg>", revers: "<base64 jpeg>" }
+//  Réponse    : { pieceId, nom, annee, atelier, confiance, remarques }
+//
+//  La clé ANTHROPIC_API_KEY est lue dans les variables d'environnement de
+//  Vercel. Elle n'est JAMAIS envoyée au navigateur.
+// =====================================================================
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+import { COINS } from "../public/coins.js";
+
+const client = new Anthropic(); // lit ANTHROPIC_API_KEY automatiquement
+
+// Forme exacte de la réponse attendue de Claude (sortie structurée).
+const Resultat = z.object({
+  pieceId: z.enum([...COINS.map((c) => c.id), "autre", "pas_une_piece"]),
+  nom: z.string(),               // ex. « Napoléon 20 F, tête laurée »
+  annee: z.string().nullable(),  // null si illisible
+  atelier: z.string().nullable(), // ex. « A (Paris) », null si illisible
+  confiance: z.enum(["haute", "moyenne", "faible"]),
+  remarques: z.string(),         // ce qui est lisible / ce qui ne l'est pas
+});
+
+const CONSIGNE = `Tu es numismate. On te montre l'avers puis le revers d'une pièce.
+Identifie le type de pièce, l'année et l'atelier (lettre ou marque d'atelier) UNIQUEMENT s'ils sont lisibles sur les photos.
+Si l'année ou l'atelier ne sont pas lisibles, mets null : n'invente jamais.
+Pièces connues (champ pieceId) :
+${COINS.map((c) => `- ${c.id} : ${c.nom} (${c.pays})`).join("\n")}
+Si c'est une autre pièce, pieceId = "autre" et décris-la dans "nom". Si ce n'est pas une pièce, pieceId = "pas_une_piece".
+Réponds en français. Dans "remarques", une ou deux phrases maximum.`;
+
+// Limite simple : 10 identifications par heure et par adresse IP
+// (mémoire de l'instance serveur ; protège contre un usage abusif du lien public).
+const compteurs = new Map();
+function autorise(ip) {
+  const maintenant = Date.now();
+  const liste = (compteurs.get(ip) || []).filter((t) => maintenant - t < 3600_000);
+  if (liste.length >= 10) return false;
+  liste.push(maintenant);
+  compteurs.set(ip, liste);
+  return true;
+}
+
+// Lit le corps JSON (Vercel le fait déjà ; utile aussi en local)
+async function lireCorps(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  let brut = "";
+  for await (const morceau of req) brut += morceau;
+  return JSON.parse(brut || "{}");
+}
+
+function repondre(res, code, obj) {
+  res.statusCode = code;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(obj));
+}
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return repondre(res, 405, { erreur: "Méthode non autorisée" });
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return repondre(res, 503, { erreur: "Identification photo non configurée (clé API absente)" });
+  }
+  const ip = String(req.headers["x-forwarded-for"] || "local").split(",")[0].trim();
+  if (!autorise(ip)) return repondre(res, 429, { erreur: "Trop de demandes, réessayez dans une heure" });
+
+  let corps;
+  try {
+    corps = await lireCorps(req);
+  } catch {
+    return repondre(res, 400, { erreur: "Requête illisible" });
+  }
+  const { avers, revers } = corps;
+  const valide = (s) => typeof s === "string" && s.length > 100 && s.length < 3_000_000;
+  if (!valide(avers) || !valide(revers)) {
+    return repondre(res, 400, { erreur: "Il faut deux photos (avers et revers)" });
+  }
+
+  try {
+    const reponse = await client.beta.messages.parse({
+      model: "claude-opus-5-5",
+      max_tokens: 2000,
+      output_config: { effort: "low", format: betaZodOutputFormat(Resultat) },
+      // Si le modèle refuse pour une raison de sécurité, l'API réessaie
+      // automatiquement sur un modèle de secours.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      system: CONSIGNE,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Avers :" },
+            { type: "image", source: { type: "base64", media_type: "image/jpeg", data: avers } },
+            { type: "text", text: "Revers :" },
+            { type: "image", source: { type: "base64", media_type: "image/jpeg", data: revers } },
+            { type: "text", text: "Identifie cette pièce." },
+          ],
+        },
+      ],
+    });
+
+    if (reponse.stop_reason === "refusal" || !reponse.parsed_output) {
+      return repondre(res, 422, { erreur: "Identification impossible avec ces photos" });
+    }
+    return repondre(res, 200, reponse.parsed_output);
+  } catch (e) {
+    console.error("identify:", e);
+    if (e instanceof Anthropic.AuthenticationError) {
+      return repondre(res, 503, { erreur: "Clé API invalide côté serveur" });
+    }
+    if (e instanceof Anthropic.RateLimitError) {
+      return repondre(res, 429, { erreur: "Service saturé, réessayez dans un instant" });
+    }
+    return repondre(res, 502, { erreur: "Le service d'identification n'a pas répondu" });
+  }
+}
