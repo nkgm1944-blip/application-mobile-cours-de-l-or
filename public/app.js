@@ -14,21 +14,18 @@ const DUREES_PERIODES = { "1d": 864e5, "1w": 7 * 864e5, "1m": 31 * 864e5, "1y": 
 const ORDRE_PERIODES = ["1d", "1w", "1m", "1y"];
 
 // ---------- Devises ----------
-// Le franc CFA (XOF) a une parité FIXE avec l'euro : 1 € = 655,957 FCFA.
 // Le franc suisse (CHF) flotte : on utilise le taux du jour, et pour la
 // courbe le taux de chaque instant (fourni par le serveur).
-const XOF_PAR_EUR = 655.957;
 const DEVISES = {
   EUR: { fmt: new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }) },
   CHF: { fmt: new Intl.NumberFormat("fr-FR", { style: "currency", currency: "CHF" }) },
-  XOF: { fmt: new Intl.NumberFormat("fr-FR", { style: "currency", currency: "XOF", maximumFractionDigits: 0 }) },
 };
 
 // ---------- État de l'application ----------
 const etat = {
   piece: COINS.find((c) => c.id === localStorage.getItem("piece")) || COINS[0],
   devise: DEVISES[localStorage.getItem("devise")] ? localStorage.getItem("devise") : "EUR",
-  quantite: Math.max(1, +localStorage.getItem("quantite") || 1),
+  collection: JSON.parse(localStorage.getItem("collection") || "[]"), // [{ id, qte, prix, annee }]
   periode: "1d",
   cours: null,        // { eurParGramme, eurParOnce, chfParEur, misAJour, source }
   series: {},         // par période : { points:[{t,v,c}], source } ou { erreur }
@@ -40,10 +37,10 @@ const fmtNb = (n, d = 2) => n.toLocaleString("fr-FR", { minimumFractionDigits: d
 const signe = (n) => (n >= 0 ? "+" : "−");
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => DEVISES[etat.devise].fmt.format(n);
+const fmtEur = (n) => DEVISES.EUR.fmt.format(n);
 
 // Combien vaut 1 € dans la devise choisie (pour un point de la courbe ou maintenant)
 function taux(point) {
-  if (etat.devise === "XOF") return XOF_PAR_EUR;
   if (etat.devise === "CHF") return point ? point.c : etat.cours?.chfParEur;
   return 1;
 }
@@ -154,8 +151,6 @@ function afficher({ instant = false } = {}) {
   $("nom-piece").textContent = piece.nom;
   $("face").textContent = piece.face || "OR";
   $("disque").classList.toggle("long", (piece.face || "").length > 4);
-  $("prix").classList.toggle("long", etat.devise === "XOF");
-  $("total").classList.toggle("long", etat.devise === "XOF" && etat.quantite > 9);
 
   // --- Sélecteurs à curseur glissant ---
   document.querySelectorAll(".devises button").forEach((b, i) => {
@@ -213,9 +208,7 @@ function afficher({ instant = false } = {}) {
 
   if (instant) return; // en suivant le doigt, le reste ne change pas
 
-  // --- Quantité ---
-  $("nb").textContent = etat.quantite;
-  animerNombre($("total"), valeurDirecte != null ? valeurDirecte * etat.quantite : null);
+  afficherCollection();
 
   // --- Prix négociant estimés + jauge ---
   const p = primes(piece);
@@ -233,16 +226,14 @@ function afficher({ instant = false } = {}) {
   $("jauge-metal").style.left = pos(0);
   $("jauge-vente").style.left = pos(p.prime);
 
-  // --- Cours de l'or ---
+  // --- Cours de l'or (bas de page) ---
   if (etat.cours && tauxDirect) {
-    $("cours-g").textContent = fmt(etat.cours.eurParGramme * tauxDirect);
-    $("cours-oz").textContent = fmt(etat.cours.eurParOnce * tauxDirect);
-    $("maj").textContent = new Date(etat.cours.misAJour).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    $("pied-cours").innerHTML = `Or : <b>${fmt(etat.cours.eurParGramme * tauxDirect)}</b> le gramme, <b>${fmt(etat.cours.eurParOnce * tauxDirect)}</b> l'once.
+      Mis à jour à ${new Date(etat.cours.misAJour).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`;
   }
-  $("or-fin").textContent = fmtNb(piece.orFin, 3) + " g";
 
   // --- Sources ---
-  const sourceDevise = { EUR: "", CHF: " Franc suisse : taux EUR/CHF Yahoo Finance.", XOF: " Franc CFA : parité fixe 1 € = 655,957 FCFA." }[etat.devise];
+  const sourceDevise = etat.devise === "CHF" ? " Franc suisse : taux EUR/CHF Yahoo Finance." : "";
   $("sources").textContent =
     "Cours en direct : " + (etat.cours?.source || "—") + ". Courbe : " + (serie.source || "—") + "." + sourceDevise;
 }
@@ -252,7 +243,12 @@ function afficher({ instant = false } = {}) {
 // ---------------------------------------------------------------------
 let graphique = null;
 let cleCourbe = "";
-const OR = "#f2c14e";
+// Couleurs lues dans le thème (sombre ou clair) au moment de dessiner
+const css = (nom) => getComputedStyle(document.documentElement).getPropertyValue(nom).trim();
+const transparence = (hex, a) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+};
 
 // Petit module ajouté à Chart.js : ligne de départ en pointillés
 // + ligne verticale et point à l'endroit touché par le doigt.
@@ -265,18 +261,18 @@ const reperes = {
     ctx.save();
     const y0 = scales.y.getPixelForValue(valeurs[0]);
     ctx.setLineDash([3, 5]);
-    ctx.strokeStyle = "rgba(169,182,211,.45)";
+    ctx.strokeStyle = transparence(css("--doux"), 0.45);
     ctx.beginPath(); ctx.moveTo(zone.left, y0); ctx.lineTo(zone.right, y0); ctx.stroke();
     const i = etat.survol;
     if (i !== null && i < valeurs.length) {
       const x = scales.x.getPixelForValue(i), y = scales.y.getPixelForValue(valeurs[i]);
       ctx.setLineDash([]);
-      ctx.strokeStyle = "rgba(245,241,230,.5)";
+      ctx.strokeStyle = transparence(css("--texte"), 0.4);
       ctx.beginPath(); ctx.moveTo(x, 44); ctx.lineTo(x, zone.bottom); ctx.stroke();
       // halo + point
-      ctx.fillStyle = "rgba(242,193,78,.25)";
+      ctx.fillStyle = transparence(css("--or"), 0.25);
       ctx.beginPath(); ctx.arc(x, y, 12, 0, 2 * Math.PI); ctx.fill();
-      ctx.fillStyle = OR; ctx.strokeStyle = "#0e1a36"; ctx.lineWidth = 3;
+      ctx.fillStyle = css("--or"); ctx.strokeStyle = css("--nuit"); ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(x, y, 6, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
     }
     ctx.restore();
@@ -288,7 +284,7 @@ function creerGraphique() {
     type: "line",
     data: { labels: [], datasets: [{
       data: [],
-      borderColor: OR,
+      borderColor: () => css("--or"),
       borderWidth: 2.5,
       pointRadius: 0,
       tension: 0.25,
@@ -297,8 +293,8 @@ function creerGraphique() {
         const z = chart.chartArea;
         if (!z) return "transparent";
         const g = chart.ctx.createLinearGradient(0, z.top, 0, z.bottom);
-        g.addColorStop(0, "rgba(242,193,78,.38)");
-        g.addColorStop(1, "rgba(242,193,78,0)");
+        g.addColorStop(0, transparence(css("--or"), 0.38));
+        g.addColorStop(1, transparence(css("--or"), 0));
         return g;
       },
     }] },
@@ -450,6 +446,7 @@ function brancherPhotos() {
     zone.hidden = false;
     zone.textContent = "Analyse des photos…";
     $("btn-identifier").disabled = true;
+    $("photos").classList.add("scan"); // balayage doré pendant l'analyse
     try {
       const r = await fetch("/api/identify", {
         method: "POST",
@@ -458,21 +455,244 @@ function brancherPhotos() {
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.erreur || "La reconnaissance n'a pas répondu. Réessayez dans un instant.");
-      const connue = COINS.find((c) => c.id === d.pieceId);
-      zone.innerHTML = `
-        <div><b>${echapper(d.nom)}</b></div>
-        <div>Année : ${echapper(d.annee ?? "illisible")}. Atelier : ${echapper(d.atelier ?? "illisible")}.</div>
-        <div class="note">Confiance : ${echapper(d.confiance)}. ${echapper(d.remarques)}</div>
-        ${connue ? `<button class="bouton" id="btn-choisir">Voir la valeur de cette pièce</button>` : `<div class="note">Cette pièce n'est pas encore dans la liste.</div>`}`;
-      if (connue) $("btn-choisir").onclick = () => { choisirPiece(connue.id); scrollTo({ top: 0, behavior: "smooth" }); };
+      if (d.pieceId === "pas_une_piece") throw new Error("Ces photos ne semblent pas montrer une pièce. Reprenez-les de plus près, bien à plat.");
+      zone.hidden = true;
+      ouvrirFiche(d, { avers: $("apercu-avers").src, revers: $("apercu-revers").src });
     } catch (e) {
       zone.textContent = e.message;
     } finally {
       $("btn-identifier").disabled = false;
+      $("photos").classList.remove("scan");
     }
   });
 }
 const echapper = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// =====================================================================
+//  MA COLLECTION (enregistrée sur cet appareil uniquement)
+//  Montants en euros : la fiscalité calculée est la fiscalité française.
+// =====================================================================
+const TAXE_FORFAITAIRE = 0.115; // 11 % + 0,5 % de CRDS, sur le prix de vente
+const TAUX_PLUS_VALUE = 0.362;  // 19 % d'impôt + 17,2 % de prélèvements sociaux
+
+// Impôt à la revente pour une ligne de la collection.
+// Régime des plus-values : seulement si on connaît le prix et l'année d'achat
+// (factures à l'appui) ; abattement de 5 % par année au-delà de la 2e,
+// exonération totale après 22 ans.
+function impots(vente, ligne) {
+  const forfait = vente * TAXE_FORFAITAIRE;
+  if (!ligne.prix || !ligne.annee) return { forfait, plusValue: forfait, justifiable: false };
+  const achat = ligne.prix * ligne.qte;
+  const ans = new Date().getFullYear() - ligne.annee;
+  const abattement = Math.min(1, Math.max(0, ans - 2) * 0.05);
+  const gain = vente - achat;
+  return { forfait, plusValue: gain > 0 ? gain * (1 - abattement) * TAUX_PLUS_VALUE : 0, justifiable: true };
+}
+
+function enregistrerCollection() {
+  localStorage.setItem("collection", JSON.stringify(etat.collection));
+}
+
+function afficherCollection() {
+  const lignes = etat.collection.map((l, i) => ({ ...l, i, piece: COINS.find((c) => c.id === l.id) })).filter((l) => l.piece);
+  $("collection-vide").hidden = lignes.length > 0;
+  $("collection-total").hidden = !lignes.length;
+  $("fisc").hidden = !lignes.length || !etat.cours;
+  const nbPieces = lignes.reduce((a, l) => a + l.qte, 0);
+  $("collection-nb").textContent = lignes.length ? `${nbPieces} pièce${nbPieces > 1 ? "s" : ""}` : "";
+  if (!lignes.length) { $("liste-collection").innerHTML = ""; $("collection-pv").textContent = ""; return; }
+  const g = etat.cours?.eurParGramme;
+
+  let total = 0, totalVente = 0, totalAchat = 0, venteAvecAchat = 0, forfait = 0, plusValue = 0, tousJustifiables = true;
+  $("liste-collection").innerHTML = lignes.map((l) => {
+    const metal = g ? g * l.piece.orFin * l.qte : null;
+    const vente = metal != null ? metal * (1 - primes(l.piece).decote / 100) : null; // ce qu'un négociant en donnerait
+    let pv = "";
+    if (metal != null) {
+      total += metal; totalVente += vente;
+      const imp = impots(vente, l);
+      forfait += imp.forfait; plusValue += imp.plusValue;
+      if (!imp.justifiable) tousJustifiables = false;
+      if (l.prix) {
+        const gain = vente - l.prix * l.qte;
+        totalAchat += l.prix * l.qte; venteAvecAchat += vente;
+        pv = `<small class="${gain >= 0 ? "hausse" : "baisse"}">${gain >= 0 ? "▲ +" : "▼ −"}${fmtEur(Math.abs(gain))}</small>`;
+      }
+    }
+    return `<li>
+      <span class="mini">${echapper(l.piece.face)}</span>
+      <span>${echapper(l.piece.nom)}<small>× ${l.qte}${l.annee ? ", achat " + l.annee : ""}${l.prix ? ", " + fmtEur(l.prix) + " pièce" : ""}</small>
+        <button class="suppr" data-i="${l.i}">Retirer</button></span>
+      <span class="droite">${metal != null ? fmtEur(metal) : "—"}${pv}</span>
+    </li>`;
+  }).join("");
+
+  animerNombreEur($("collection-total"), g ? total : null);
+  if (totalAchat) {
+    const gain = venteAvecAchat - totalAchat;
+    const pct = (gain / totalAchat) * 100;
+    $("collection-pv").innerHTML = `<span class="${gain >= 0 ? "hausse" : "baisse"}">${gain >= 0 ? "▲ +" : "▼ −"}${fmtEur(Math.abs(gain))} (${signe(gain)}${fmtNb(Math.abs(pct), 1)} %)</span>
+      <span class="note">de plus-value si vous revendez à un négociant</span>`;
+  } else {
+    $("collection-pv").innerHTML = `<span class="note">Valeur de l'or contenu. Indiquez vos prix d'achat pour voir votre plus-value.</span>`;
+  }
+
+  // Impôt si vous revendiez tout aujourd'hui
+  if (g) {
+    const deuxRegimes = tousJustifiables || plusValue < forfait;
+    const meilleur = !deuxRegimes ? "" : plusValue < forfait ? "pv" : "forfait";
+    $("fisc").innerHTML = `
+      <div class="fisc-ligne"><span>Revente estimée chez un négociant</span><span>${fmtEur(totalVente)}</span></div>
+      <div class="fisc-ligne ${meilleur === "forfait" ? "meilleur" : ""}"><span>Taxe forfaitaire 11,5 %</span><span>− ${fmtEur(forfait)}</span></div>
+      ${deuxRegimes ? `<div class="fisc-ligne ${meilleur === "pv" ? "meilleur" : ""}"><span>Ou régime des plus-values${tousJustifiables ? "" : " (lignes sans facture : forfait)"}</span><span>− ${fmtEur(plusValue)}</span></div>` : ""}
+      <div class="fisc-ligne"><span><b>Il vous resterait environ</b></span><span><b>${fmtEur(totalVente - Math.min(forfait, plusValue))}</b></span></div>
+      <p class="note">Fiscalité française simplifiée. Le régime des plus-values exige une facture d'achat : abattement de 5 % par an après 2 ans, exonération après 22 ans.</p>`;
+  }
+}
+// même défilement que les autres prix, mais toujours en euros
+function animerNombreEur(el, cible) {
+  const garde = etat.devise;
+  etat.devise = "EUR";
+  animerNombre(el, cible, true);
+  etat.devise = garde;
+}
+
+function ouvrirAjout(idParDefaut) {
+  $("aj-piece").innerHTML = COINS.map((c) => `<option value="${c.id}">${echapper(c.nom)}</option>`).join("");
+  $("aj-piece").value = idParDefaut || etat.piece.id;
+  $("aj-qte").value = 1; $("aj-prix").value = ""; $("aj-annee").value = "";
+  $("aj-annee").max = new Date().getFullYear();
+  $("ajout").showModal();
+}
+
+// =====================================================================
+//  THÈME CLAIR / SOMBRE
+// =====================================================================
+const ICONES = {
+  lune: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  soleil: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+};
+function appliquerTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const clair = theme === "clair";
+  $("icone-theme").innerHTML = clair ? ICONES.lune : ICONES.soleil;
+  $("btn-theme").setAttribute("aria-label", clair ? "Passer en mode sombre" : "Passer en mode clair");
+  document.querySelector('meta[name="theme-color"]').content = css("--nuit");
+  graphique?.update("none"); // la courbe reprend les couleurs du thème
+}
+
+// =====================================================================
+//  FICHE D'UNE PIÈCE : pièce qui tourne, infos, verdict acheter / vendre
+//  « id » : une pièce du catalogue, OU le résultat de la reconnaissance
+//  photo ({ pieceId, nom, annee, atelier, etat, confiance, … }).
+// =====================================================================
+let pieceFiche = null;
+
+function ouvrirFiche(source, photosFiche = null) {
+  const connue = COINS.find((c) => c.id === (source.pieceId ?? source.id));
+  const reco = source.pieceId ? source : null; // résultat photo ?
+  // Pièce hors catalogue : on n'a que le poids d'or pur donné par Claude (à vérifier)
+  const piece = connue || (reco?.orFinGrammes
+    ? { nom: reco.nom, pays: reco.pays, orFin: reco.orFinGrammes, decote: 4, prime: 10, face: "?", estimee: true }
+    : { nom: reco?.nom || "Pièce inconnue", pays: reco?.pays, face: "?" });
+  pieceFiche = connue || null;
+
+  // --- Les deux côtés : vos photos, sinon un dessin ---
+  const dessin = (gros, petit) => `<span><span class="gros">${echapper(gros)}</span><small>${echapper(petit || "")}</small></span>`;
+  $("cote-avant").innerHTML = photosFiche ? `<img src="${photosFiche.avers}" alt="Côté face de votre pièce">` : dessin(piece.face || "OR", piece.avers);
+  $("cote-arriere").innerHTML = photosFiche ? `<img src="${photosFiche.revers}" alt="Côté pile de votre pièce">` : dessin(piece.pays || "", piece.revers);
+  $("piece3d").classList.remove("retournee");
+
+  // --- Titre ---
+  $("fiche-nom").textContent = reco ? reco.nom : piece.nom;
+  $("fiche-sous").textContent = reco
+    ? `Reconnue par photo, confiance ${reco.confiance}.${reco.remarques ? " " + reco.remarques : ""}`
+    : `${piece.pays}${piece.annees ? ", " + piece.annees : ""}`;
+
+  // --- Infos ---
+  const lignes = [];
+  if (reco?.annee) lignes.push(["Année", reco.annee]);
+  if (reco?.atelier) lignes.push(["Atelier", reco.atelier]);
+  if (reco?.etat) lignes.push(["État apparent", reco.etat]);
+  if (connue) {
+    lignes.push(["Pays", connue.pays], ["Années de frappe", connue.annees],
+      ["Poids total", fmtNb(connue.poids, 2) + " g"], ["Pureté", fmtNb(connue.titre / 10, 1) + " %"],
+      ["Or pur", fmtNb(connue.orFin, 3) + " g"], ["Diamètre", fmtNb(connue.diametre, 1) + " mm"]);
+  } else if (piece.orFin) {
+    lignes.push(["Or pur (selon Claude, à vérifier)", fmtNb(piece.orFin, 3) + " g"]);
+  }
+  const t = taux();
+  const metal = piece.orFin && etat.cours && t ? etat.cours.eurParGramme * t * piece.orFin : null;
+  if (metal) {
+    const p = connue ? primes(connue) : piece;
+    lignes.push(["Un négociant vous l'achète", "≈ " + fmt(metal * (1 - p.decote / 100))],
+      ["Un négociant vous la vend", "≈ " + fmt(metal * (1 + p.prime / 100))]);
+  }
+  $("fiche-infos").innerHTML = lignes.map(([a, b]) => `<dt>${echapper(a)}</dt><dd>${echapper(b)}</dd>`).join("");
+  $("fiche-infos").hidden = !lignes.length;
+
+  // --- Valeur (elle « compte » depuis zéro) ---
+  const el = $("fiche-valeur");
+  el._val = null;
+  if (metal) { el.textContent = fmt(0); el._val = 0; setTimeout(() => animerNombre(el, metal), 1100); }
+  else el.textContent = piece.estimee === undefined && !connue ? "Pièce hors catalogue" : "—";
+
+  $("fiche-suivre").hidden = !connue;
+  $("fiche-ajouter").hidden = !connue;
+  $("fiche").showModal();
+  $("fiche").scrollTop = 0;
+  afficherVerdict(piece);
+}
+
+// Acheter ou vendre ? On compare le cours d'aujourd'hui à celui de la
+// dernière année (vraies données). Ce n'est PAS une prédiction.
+async function afficherVerdict(piece) {
+  const zone = $("fiche-verdict");
+  if (!piece.orFin) { zone.innerHTML = `<h3 class="ton-neutre">Valeur inconnue</h3><p>Cette pièce n'est pas dans le catalogue et son poids d'or n'a pas pu être estimé. Montrez-la à un négociant.</p>`; return; }
+  zone.innerHTML = `<p>Comparaison avec la dernière année…</p>`;
+  if (!etat.series["1y"]?.points) await chargerHistorique("1y");
+  const pts = etat.series["1y"]?.points;
+  if (!pts || pts.length < 30) { zone.innerHTML = `<h3 class="ton-neutre">Avis indisponible</h3><p>Historique sur 1 an indisponible pour le moment.</p>`; return; }
+
+  const v = pts.map((p) => p.v);
+  const actuel = v[v.length - 1];
+  const min = Math.min(...v), max = Math.max(...v);
+  const moyenne = v.reduce((a, b) => a + b, 0) / v.length;
+  const position = (actuel - min) / (max - min); // 0 = plus bas de l'année, 1 = plus haut
+  const ecart = (actuel / moyenne - 1) * 100;
+  const p = pieceFiche ? primes(pieceFiche) : piece;
+  // Combien l'or doit monter pour qu'un achat d'aujourd'hui soit rentable à la revente
+  const seuil = ((1 + p.prime / 100) / (1 - p.decote / 100) - 1) * 100;
+  // Si vous l'aviez achetée il y a un an chez un négociant et la revendiez aujourd'hui
+  const valeur = (pt) => pt.v * (etat.devise === "CHF" ? (pt.c || etat.cours?.chfParEur || 1) : 1) * piece.orFin;
+  const achatIlYaUnAn = valeur(pts[0]) * (1 + p.prime / 100);
+  const reventeAujourdhui = valeur(pts[pts.length - 1]) * (1 - p.decote / 100);
+  const gain = reventeAujourdhui - achatIlYaUnAn;
+
+  let titre, ton, texte;
+  if (position >= 0.75) {
+    titre = "Plutôt un bon moment pour vendre"; ton = "ton-vendre";
+    texte = `L'or est proche de son <b>plus haut de l'année</b>, ${fmtNb(Math.abs(ecart), 1)} % au-dessus de sa moyenne. Pour acheter, c'est un moment cher.`;
+  } else if (position <= 0.3) {
+    titre = "Plutôt un bon moment pour acheter"; ton = "ton-acheter";
+    texte = `L'or est dans le <b>bas de sa fourchette de l'année</b> (${signe(ecart)}${fmtNb(Math.abs(ecart), 1)} % par rapport à sa moyenne). Pour vendre, mieux vaut attendre si vous pouvez.`;
+  } else {
+    titre = "Moment neutre"; ton = "ton-neutre";
+    texte = `L'or est au milieu de sa fourchette de l'année (${signe(ecart)}${fmtNb(Math.abs(ecart), 1)} % par rapport à sa moyenne). Pas d'avantage net pour acheter ou vendre.`;
+  }
+  zone.innerHTML = `
+    <h3 class="${ton}">${titre}</h3>
+    <p>${texte}</p>
+    <div class="fourchette" aria-label="Position du cours dans sa fourchette sur un an">
+      <div class="fourchette-barre"><span id="fourchette-point" style="left: 0%"></span></div>
+      <div class="fourchette-legende"><span>Plus bas sur 1 an</span><span>Plus haut</span></div>
+    </div>
+    <p>Achetée il y a un an chez un négociant (≈ ${fmt(achatIlYaUnAn)}) et revendue aujourd'hui (≈ ${fmt(reventeAujourdhui)}) :
+      <b>${gain >= 0 ? "gain" : "perte"} de ${fmt(Math.abs(gain))}</b>.</p>
+    <p>Achetée aujourd'hui, elle devient rentable à la revente si l'or monte d'environ <b>${fmtNb(seuil, 1)} %</b> (marges du négociant).</p>
+    <p class="note">Basé sur les 12 derniers mois. Pas une prédiction ni un conseil.${piece.estimee ? " Poids d'or estimé par Claude, à vérifier." : ""}</p>`;
+  requestAnimationFrame(() => setTimeout(() => { const pt = $("fourchette-point"); if (pt) pt.style.left = position * 100 + "%"; }, 50));
+}
 
 // =====================================================================
 //  DÉMARRAGE
@@ -487,6 +707,16 @@ function demarrer() {
   brancherPhotos();
   $("btn-piece").addEventListener("click", () => ouvrirListe(false));
   $("btn-recherche").addEventListener("click", () => ouvrirListe(true));
+  $("btn-fiche").addEventListener("click", () => ouvrirFiche(etat.piece));
+  $("piece3d").addEventListener("click", () => $("piece3d").classList.toggle("retournee"));
+  $("fiche-suivre").addEventListener("click", () => {
+    if (pieceFiche) choisirPiece(pieceFiche.id);
+    $("fiche").close();
+    scrollTo({ top: 0, behavior: "smooth" });
+  });
+  $("fiche").addEventListener("click", (e) => { if (e.target.id === "fiche") e.target.close(); });
+  $("fiche-ajouter").addEventListener("click", () => { $("fiche").close(); if (pieceFiche) ouvrirAjout(pieceFiche.id); });
+  $("nb-modeles").textContent = COINS.length + " modèles reconnus.";
   $("recherche").addEventListener("input", afficherListe);
   $("recherche").addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
@@ -518,14 +748,34 @@ function demarrer() {
       afficher();
     }));
 
-  // Quantité
-  const changerQuantite = (d) => {
-    etat.quantite = Math.min(999, Math.max(1, etat.quantite + d));
-    localStorage.setItem("quantite", etat.quantite);
+  // Thème
+  appliquerTheme(document.documentElement.dataset.theme);
+  $("btn-theme").addEventListener("click", () => {
+    const t = document.documentElement.dataset.theme === "clair" ? "sombre" : "clair";
+    localStorage.setItem("theme", t);
+    appliquerTheme(t);
+  });
+
+  // Collection
+  $("btn-ajouter").addEventListener("click", () => ouvrirAjout());
+  $("form-ajout").addEventListener("submit", () => {
+    const ligne = {
+      id: $("aj-piece").value,
+      qte: Math.max(1, Math.round(+$("aj-qte").value || 1)),
+      prix: +$("aj-prix").value || null,
+      annee: +$("aj-annee").value || null,
+    };
+    etat.collection.push(ligne);
+    enregistrerCollection();
     afficher();
-  };
-  $("moins").addEventListener("click", () => changerQuantite(-1));
-  $("plus").addEventListener("click", () => changerQuantite(1));
+  });
+  $("liste-collection").addEventListener("click", (e) => {
+    const b = e.target.closest(".suppr");
+    if (!b) return;
+    etat.collection.splice(+b.dataset.i, 1);
+    enregistrerCollection();
+    afficher();
+  });
 
   // Marges
   const majPrimes = () => {

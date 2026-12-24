@@ -6,11 +6,13 @@
   <meta name="theme-color" content="#0e1a36">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="description" content="Valeur en direct des pièces d'or en euros, francs suisses ou francs CFA : Napoléon, Vreneli, Souverain, Krugerrand…">
+  <meta name="description" content="Valeur en direct des pièces d'or en euros ou francs suisses : Napoléon, Vreneli, Souverain, Krugerrand…">
   <title>Or en direct</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='44' fill='%23f2c14e'/><circle cx='50' cy='50' r='34' fill='none' stroke='%23b8862b' stroke-width='4'/></svg>">
   <link rel="preload" href="vendor/bricolage.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <!-- thème choisi (ou celui du téléphone), appliqué avant l'affichage pour éviter un flash -->
+  <script>document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "clair" : "sombre");</script>
 </head>
 <body>
   <main>
@@ -18,12 +20,14 @@
     <header class="barre">
       <div id="etat-direct" class="etat-direct">En direct</div>
       <div class="barre-droite">
-        <div class="devises" role="radiogroup" aria-label="Devise">
+        <div class="devises" role="radiogroup" aria-label="Devise" style="--n: 2">
           <button role="radio" data-devise="EUR">€</button>
           <button role="radio" data-devise="CHF">CHF</button>
-          <button role="radio" data-devise="XOF">FCFA</button>
           <span class="curseur" aria-hidden="true"></span>
         </div>
+        <button id="btn-theme" class="btn-rond" aria-label="Passer en mode clair">
+          <svg id="icone-theme" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></svg>
+        </button>
         <button id="btn-recherche" class="btn-rond" aria-label="Rechercher une pièce">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
         </button>
@@ -47,6 +51,7 @@
           <span id="sous-titre" class="sous-titre"></span>
         </div>
         <p id="phrase" class="phrase"></p>
+        <button id="btn-fiche" class="bouton-fiche">Fiche de la pièce : acheter ou vendre ?</button>
       </div>
     </section>
 
@@ -67,18 +72,18 @@
       </nav>
     </section>
 
-    <!-- Combien j'en ai ? -->
-    <section class="bloc quantite">
-      <div>
-        <h2>J'en ai combien ?</h2>
-        <p class="note">Valeur métal totale</p>
+    <!-- Ma collection -->
+    <section class="bloc" id="collection">
+      <div class="collection-tete">
+        <h2>Ma collection</h2>
+        <span id="collection-nb" class="note"></span>
       </div>
-      <div class="compteur">
-        <button id="moins" class="btn-rond" aria-label="Une pièce de moins">−</button>
-        <output id="nb" aria-live="polite">1</output>
-        <button id="plus" class="btn-rond" aria-label="Une pièce de plus">+</button>
-      </div>
-      <div id="total" class="total">—</div>
+      <div id="collection-total" class="collection-total" hidden>—</div>
+      <div id="collection-pv" class="collection-pv"></div>
+      <ul id="liste-collection"></ul>
+      <p id="collection-vide" class="collection-vide">Ajoutez vos pièces pour connaître la valeur de votre stock et votre plus-value.</p>
+      <div id="fisc" class="fisc" hidden></div>
+      <button id="btn-ajouter" class="bouton secondaire">Ajouter des pièces</button>
     </section>
 
     <!-- Prix chez un négociant (estimés) -->
@@ -104,26 +109,14 @@
         </label>
         <button id="btn-reinit" class="lien">Remettre les marges habituelles</button>
       </details>
-      <p class="note">Estimation : valeur de l'or ± marge. Le prix réel dépend du négociant,
-        de l'état de la pièce et de la demande. Hors taxes à la revente.</p>
-    </section>
-
-    <!-- Cours de l'or -->
-    <section class="bloc">
-      <h2>Cours de l'or</h2>
-      <div class="grille">
-        <div><div class="etiquette">1 gramme</div><div id="cours-g" class="valeur-p">—</div></div>
-        <div><div class="etiquette">1 once (31,1 g)</div><div id="cours-oz" class="valeur-p">—</div></div>
-        <div><div class="etiquette">Or pur dans la pièce</div><div id="or-fin" class="valeur-p">—</div></div>
-        <div><div class="etiquette">Mis à jour à</div><div id="maj" class="valeur-p">—</div></div>
-      </div>
+      <p class="note">Estimation hors taxes. Le prix réel varie selon le négociant et l'état de la pièce.</p>
     </section>
 
     <!-- Identification par photo -->
     <section class="bloc">
       <h2>Reconnaître ma pièce en photo</h2>
-      <p class="note">Photographiez les deux côtés, à plat et bien éclairés.</p>
-      <div class="photos">
+      <p class="note">Photographiez les deux côtés, à plat et bien éclairés. <span id="nb-modeles"></span></p>
+      <div id="photos" class="photos">
         <label class="photo">
           <input id="ph-avers" type="file" accept="image/*" capture="environment">
           <img id="apercu-avers" alt="" hidden><span>Côté face</span>
@@ -138,8 +131,9 @@
     </section>
 
     <footer>
+      <p id="pied-cours" class="pied-cours"></p>
       <p id="sources" class="note"></p>
-      <p class="note">Données à titre indicatif, sans valeur de conseil.</p>
+      <p class="note">Indicatif, pas un conseil financier.</p>
     </footer>
   </main>
 
@@ -153,6 +147,51 @@
     <p id="aucun-resultat" class="note" hidden>Aucune pièce ne correspond. Essayez un autre mot
       ou la reconnaissance par photo.</p>
     <button class="lien" onclick="this.closest('dialog').close()">Fermer</button>
+  </dialog>
+
+  <!-- Ajout à la collection -->
+  <dialog id="ajout" class="feuille formulaire" aria-labelledby="ajout-titre">
+    <div class="poignee"></div>
+    <h2 id="ajout-titre">Ajouter à ma collection</h2>
+    <form id="form-ajout" method="dialog">
+      <label>Pièce <select id="aj-piece" required></select></label>
+      <div class="deux">
+        <label>Nombre <input id="aj-qte" type="number" inputmode="numeric" min="1" max="9999" value="1" required></label>
+        <label>Année d'achat <input id="aj-annee" type="number" inputmode="numeric" min="1950" placeholder="ex. 2019"></label>
+      </div>
+      <label>Prix payé par pièce, en € (facultatif) <input id="aj-prix" type="number" inputmode="decimal" min="0" step="0.01" placeholder="ex. 380"></label>
+      <p class="note">Le prix et l'année servent à calculer votre plus-value et l'impôt à la revente.</p>
+      <button class="bouton" value="ok">Ajouter</button>
+    </form>
+    <button class="lien" onclick="this.closest('dialog').close()">Annuler</button>
+  </dialog>
+
+  <!-- Fiche d'une pièce : pièce qui tourne (photos ou dessin), infos, verdict -->
+  <dialog id="fiche" class="fiche" aria-labelledby="fiche-nom">
+    <div class="scene">
+      <div id="tourbillon" class="tourbillon">
+        <button id="piece3d" class="piece3d" aria-label="Retourner la pièce">
+          <span id="cote-avant" class="cote avant"></span>
+          <span id="cote-arriere" class="cote arriere"></span>
+        </button>
+      </div>
+    </div>
+    <p class="indice">Touchez la pièce pour la retourner</p>
+    <div class="apparition" style="--d: 0">
+      <h2 id="fiche-nom"></h2>
+      <p id="fiche-sous" class="fiche-sous"></p>
+    </div>
+    <div class="apparition fiche-valeur" style="--d: 1">
+      <span class="etiquette">Valeur de l'or qu'elle contient</span>
+      <b id="fiche-valeur">—</b>
+    </div>
+    <dl id="fiche-infos" class="infos apparition" style="--d: 2"></dl>
+    <section id="fiche-verdict" class="verdict apparition" style="--d: 3"></section>
+    <div class="apparition" style="--d: 4">
+      <button id="fiche-suivre" class="bouton">Suivre cette pièce</button>
+      <button id="fiche-ajouter" class="bouton secondaire">Ajouter à ma collection</button>
+      <button class="lien" onclick="this.closest('dialog').close()">Fermer</button>
+    </div>
   </dialog>
 
   <script src="vendor/chart.umd.min.js"></script>

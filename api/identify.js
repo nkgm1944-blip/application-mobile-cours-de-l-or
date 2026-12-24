@@ -1,7 +1,8 @@
 // =====================================================================
 //  POST /api/identify   (fonction serveur)
 //  Corps JSON : { avers: "<base64 jpeg>", revers: "<base64 jpeg>" }
-//  Réponse    : { pieceId, nom, annee, atelier, confiance, remarques }
+//  Réponse    : { pieceId, nom, pays, annee, atelier, etat, confiance,
+//                 remarques, orFinGrammes }
 //
 //  La clé ANTHROPIC_API_KEY est lue dans les variables d'environnement de
 //  Vercel. Elle n'est JAMAIS envoyée au navigateur.
@@ -19,16 +20,24 @@ const Resultat = z.object({
   nom: z.string(),               // ex. « Napoléon 20 F, tête laurée »
   annee: z.string().nullable(),  // null si illisible
   atelier: z.string().nullable(), // ex. « A (Paris) », null si illisible
+  pays: z.string().nullable(),
+  etat: z.string().nullable(),   // état de conservation apparent (usée, belle, superbe…)
   confiance: z.enum(["haute", "moyenne", "faible"]),
   remarques: z.string(),         // ce qui est lisible / ce qui ne l'est pas
+  // Seulement pour une pièce hors catalogue : poids d'or pur de ce type de
+  // pièce selon les connaissances de Claude (null s'il ne le connaît pas).
+  orFinGrammes: z.number().nullable(),
 });
 
 const CONSIGNE = `Tu es numismate. On te montre l'avers puis le revers d'une pièce.
 Identifie le type de pièce, l'année et l'atelier (lettre ou marque d'atelier) UNIQUEMENT s'ils sont lisibles sur les photos.
 Si l'année ou l'atelier ne sont pas lisibles, mets null : n'invente jamais.
-Pièces connues (champ pieceId) :
-${COINS.map((c) => `- ${c.id} : ${c.nom} (${c.pays})`).join("\n")}
-Si c'est une autre pièce, pieceId = "autre" et décris-la dans "nom". Si ce n'est pas une pièce, pieceId = "pas_une_piece".
+Catalogue (champ pieceId), avec diamètre et motifs pour t'aider :
+${COINS.map((c) => `- ${c.id} : ${c.nom} (${c.pays}, ${c.annees}, ${c.diametre} mm). Avers : ${c.avers}. Revers : ${c.revers}.`).join("\n")}
+Attention aux pièces qui se ressemblent (ex. 20 F français, 20 F belges, 20 lires et Vreneli ont le même poids mais des motifs différents ; Krugerrand 1 oz et ½ oz) : décide d'après les motifs et les inscriptions.
+Si c'est une autre pièce d'or, pieceId = "autre", décris-la dans "nom" et, si tu connais le poids d'or pur standard de ce type, mets-le dans "orFinGrammes" (sinon null).
+Pour une pièce du catalogue, orFinGrammes = null. Si ce n'est pas une pièce, pieceId = "pas_une_piece".
+"etat" : état de conservation apparent en quelques mots, ou null si on ne peut pas juger.
 Réponds en français. Dans "remarques", une ou deux phrases maximum.`;
 
 // Limite simple : 10 identifications par heure et par adresse IP

@@ -3,9 +3,17 @@
 **En ligne : https://or-live-omega.vercel.app**  
 **Code : https://github.com/nkgm1944-blip/application-mobile-cours-de-l-or**
 
-Web app mobile qui affiche la valeur d'une pièce d'or (Napoléon, Vreneli, Souverain,
-Krugerrand, Maple Leaf, 50 Pesos), avec une courbe 1J / 1S / 1M / 1A dans le style de
-l'app Bourse.
+Web app mobile qui affiche en direct la valeur de 30 modèles de pièces d'or (Napoléon,
+Vreneli, Souverain, Krugerrand, Philharmonique, American Eagle, 20 francs belges,
+20 lires…), en euros ou en francs suisses.
+
+- Courbe 24 h / 1 semaine / 1 mois / 1 an : glissez le doigt pour voir le prix à chaque instant.
+- Fiche de chaque pièce : caractéristiques, prix chez un négociant, et un indicateur
+  « plutôt acheter / plutôt vendre » calculé sur le cours des 12 derniers mois.
+- Reconnaissance par photo (côté face et côté pile) avec Claude, puis fiche animée.
+- Ma collection : valeur de votre stock, plus-value, et impôt à la revente
+  (taxe forfaitaire de 11,5 % ou régime des plus-values).
+- Mode sombre ou clair.
 
 ## Organisation des fichiers
 
@@ -44,10 +52,14 @@ externe pour s'afficher.
 Ouvrez `public/coins.js` et ajoutez une ligne sur le modèle des autres, par exemple :
 
 ```js
-{ id: "10-francs", nom: "Demi-Napoléon 10 F", pays: "France", orFin: 2.903, decote: 4, prime: 10 },
+{ id: "5-roubles", face: "5 R", nom: "5 Roubles Nicolas II", pays: "Russie", annees: "1897-1911",
+  poids: 4.301, titre: 900, orFin: 3.871, diametre: 18.5,
+  avers: "Nicolas II", revers: "Aigle bicéphale",
+  decote: 4, prime: 10, motsCles: "russie, rouble, tsar" },
 ```
 
 `orFin` est le poids d'**or fin** en grammes (et non le poids total de la pièce).
+`avers` et `revers` décrivent les motifs : ils aident Claude à reconnaître la pièce en photo.
 `motsCles` (facultatif) liste les autres façons de chercher la pièce avec la loupe 🔍
 (surnom, pays, valeur faciale…). Les majuscules et les accents ne comptent pas.
 La pièce apparaît automatiquement dans la liste et l'identification photo la connaît.
@@ -108,7 +120,16 @@ c'est cette fonction serveur qui appelle Claude, et le navigateur ne voit jamais
 
 ### Mettre à jour l'app plus tard
 
-Modifiez un fichier directement sur GitHub (icône crayon ✏️, puis *Commit changes*).
+Pour que chaque modification sur GitHub soit mise en ligne toute seule, Vercel doit avoir
+accès au dépôt (à faire une seule fois) :
+
+1. Ouvrez https://github.com/apps/vercel et cliquez sur **Configure** (ou **Install**).
+2. Choisissez votre compte **nkgm1944-blip**, puis **Only select repositories**,
+   cochez **application-mobile-cours-de-l-or** et validez.
+3. Sur vercel.com, ouvrez le projet **or-live**, puis **Settings → Git → Connect Git Repository**
+   et choisissez ce dépôt.
+
+Ensuite, modifiez un fichier sur GitHub (icône crayon ✏️, puis *Commit changes*) :
 Vercel redéploie automatiquement en une minute, et le lien reste le même.
 
 ### Astuce téléphone
