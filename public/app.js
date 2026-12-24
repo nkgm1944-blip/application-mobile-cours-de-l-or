@@ -23,7 +23,7 @@ const DEVISES = {
 
 // ---------- État de l'application ----------
 const etat = {
-  piece: COINS.find((c) => c.id === localStorage.getItem("piece")) || COINS[0],
+  piece: COINS.find((c) => c.id === localStorage.getItem("piece")) || COINS.find((c) => c.id === "napoleon-20f"), // par défaut : Napoléon Coq
   devise: DEVISES[localStorage.getItem("devise")] ? localStorage.getItem("devise") : "EUR",
   collection: JSON.parse(localStorage.getItem("collection") || "[]"), // [{ id, qte, prix, annee }]
   periode: "1d",
