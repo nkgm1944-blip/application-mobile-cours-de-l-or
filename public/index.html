@@ -3,102 +3,137 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#0e1a36">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="description" content="Valeur en direct des pièces d'or : Napoléon, Vreneli, Souverain, Krugerrand…">
+  <meta name="description" content="Valeur en direct des pièces d'or en euros, francs suisses ou francs CFA : Napoléon, Vreneli, Souverain, Krugerrand…">
   <title>Or en direct</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='44' fill='%23d4a72c'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='44' fill='%23f2c14e'/><circle cx='50' cy='50' r='34' fill='none' stroke='%23b8862b' stroke-width='4'/></svg>">
+  <link rel="preload" href="vendor/bricolage.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main>
-    <!-- En-tête : choix de la pièce -->
-    <header class="entete">
-      <button id="btn-piece" class="btn-piece" aria-haspopup="dialog">
-        <span class="symbole">OR</span>
-        <span id="nom-piece">—</span>
-        <span class="chevron" aria-hidden="true">▾</span>
-      </button>
-      <div class="entete-droite">
-        <div id="etat-direct" class="etat-direct" title="État de la connexion">● Direct</div>
-        <button id="btn-recherche" class="btn-loupe" aria-label="Rechercher une pièce">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+    <!-- Barre du haut : devise + recherche -->
+    <header class="barre">
+      <div id="etat-direct" class="etat-direct">En direct</div>
+      <div class="barre-droite">
+        <div class="devises" role="radiogroup" aria-label="Devise">
+          <button role="radio" data-devise="EUR">€</button>
+          <button role="radio" data-devise="CHF">CHF</button>
+          <button role="radio" data-devise="XOF">FCFA</button>
+          <span class="curseur" aria-hidden="true"></span>
+        </div>
+        <button id="btn-recherche" class="btn-rond" aria-label="Rechercher une pièce">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
         </button>
       </div>
     </header>
 
-    <!-- Prix en grand + variation (remplacés par la valeur pointée quand on touche la courbe) -->
-    <section class="prix" aria-live="polite">
-      <div id="prix" class="prix-grand">— €</div>
-      <div id="variation" class="variation">&nbsp;</div>
-      <div id="sous-titre" class="sous-titre">Valeur métal de la pièce</div>
+    <!-- La pièce : touchez-la pour en changer -->
+    <section class="vedette">
+      <button id="btn-piece" class="piece-bouton" aria-haspopup="dialog" aria-label="Changer de pièce">
+        <span id="disque" class="disque"><span id="face" class="face">—</span></span>
+        <span class="piece-texte">
+          <span id="nom-piece" class="nom-piece">—</span>
+          <span class="changer">Changer de pièce</span>
+        </span>
+      </button>
+
+      <div class="prix" aria-live="polite">
+        <div id="prix" class="prix-grand">—</div>
+        <div class="ligne-variation">
+          <span id="variation" class="pastille">…</span>
+          <span id="sous-titre" class="sous-titre"></span>
+        </div>
+        <p id="phrase" class="phrase"></p>
+      </div>
     </section>
 
-    <!-- Courbe -->
+    <!-- Courbe interactive -->
     <section class="graphique">
-      <div id="courbe" class="courbe" role="img" aria-label="Courbe du cours"><canvas id="canvas-courbe"></canvas></div>
+      <div id="courbe" class="courbe" role="img" aria-label="Courbe de la valeur de la pièce">
+        <canvas id="canvas-courbe"></canvas>
+        <div id="bulle" class="bulle" hidden><b id="bulle-prix"></b><span id="bulle-date"></span></div>
+        <div id="astuce" class="astuce" hidden><span class="doigt"></span>Glissez le doigt sur la courbe</div>
+      </div>
       <div id="courbe-message" class="courbe-message" hidden></div>
-      <nav class="onglets" role="tablist">
-        <button role="tab" data-periode="1d" aria-selected="true">1J</button>
-        <button role="tab" data-periode="1w">1S</button>
-        <button role="tab" data-periode="1m">1M</button>
-        <button role="tab" data-periode="1y">1A</button>
+      <nav class="onglets" role="tablist" aria-label="Période">
+        <button role="tab" data-periode="1d">24 h</button>
+        <button role="tab" data-periode="1w">1 sem.</button>
+        <button role="tab" data-periode="1m">1 mois</button>
+        <button role="tab" data-periode="1y">1 an</button>
+        <span class="curseur" aria-hidden="true"></span>
       </nav>
     </section>
 
-    <!-- Prix négociants estimés -->
-    <section class="carte">
-      <h2>Prix négociant <span class="badge">estimé</span></h2>
-      <div class="ligne">
-        <div>
-          <div class="etiquette">Rachat (vous vendez)</div>
-          <div id="prix-rachat" class="valeur">—</div>
-        </div>
-        <div class="droite">
-          <div class="etiquette">Vente (vous achetez)</div>
-          <div id="prix-vente" class="valeur">—</div>
-        </div>
+    <!-- Combien j'en ai ? -->
+    <section class="bloc quantite">
+      <div>
+        <h2>J'en ai combien ?</h2>
+        <p class="note">Valeur métal totale</p>
       </div>
-      <label class="reglage">
-        <span>Décote rachat : <b id="txt-decote">—</b></span>
-        <input id="rg-decote" type="range" min="0" max="15" step="0.5">
-      </label>
-      <label class="reglage">
-        <span>Prime vente : <b id="txt-prime">—</b></span>
-        <input id="rg-prime" type="range" min="0" max="25" step="0.5">
-      </label>
-      <button id="btn-reinit" class="lien">Revenir aux valeurs par défaut</button>
-      <p class="note">Estimation = valeur métal ± prime. Les prix réels varient selon le négociant,
-        l'état de la pièce et la demande. Hors fiscalité (en France, taxe forfaitaire ou régime des plus-values à la revente).</p>
+      <div class="compteur">
+        <button id="moins" class="btn-rond" aria-label="Une pièce de moins">−</button>
+        <output id="nb" aria-live="polite">1</output>
+        <button id="plus" class="btn-rond" aria-label="Une pièce de plus">+</button>
+      </div>
+      <div id="total" class="total">—</div>
     </section>
 
-    <!-- Détails du cours -->
-    <section class="carte">
-      <h2>Cours de l'or <span class="badge vert">direct</span></h2>
+    <!-- Prix chez un négociant (estimés) -->
+    <section class="bloc">
+      <h2>Chez un négociant <span class="estime">estimé</span></h2>
+      <div class="jauge" aria-hidden="true">
+        <div class="jauge-barre"><span id="jauge-rachat"></span><span id="jauge-metal"></span><span id="jauge-vente"></span></div>
+      </div>
+      <div class="trois">
+        <div><div class="etiquette">Il vous l'achète</div><div id="prix-rachat" class="valeur rachat">—</div></div>
+        <div><div class="etiquette">Valeur de l'or</div><div id="prix-metal" class="valeur">—</div></div>
+        <div><div class="etiquette">Il vous la vend</div><div id="prix-vente" class="valeur vente">—</div></div>
+      </div>
+      <details class="reglages">
+        <summary>Ajuster les marges du négociant</summary>
+        <label class="reglage">
+          <span>Marge à l'achat <b id="txt-decote">—</b></span>
+          <input id="rg-decote" type="range" min="0" max="15" step="0.5">
+        </label>
+        <label class="reglage">
+          <span>Marge à la vente <b id="txt-prime">—</b></span>
+          <input id="rg-prime" type="range" min="0" max="25" step="0.5">
+        </label>
+        <button id="btn-reinit" class="lien">Remettre les marges habituelles</button>
+      </details>
+      <p class="note">Estimation : valeur de l'or ± marge. Le prix réel dépend du négociant,
+        de l'état de la pièce et de la demande. Hors taxes à la revente.</p>
+    </section>
+
+    <!-- Cours de l'or -->
+    <section class="bloc">
+      <h2>Cours de l'or</h2>
       <div class="grille">
-        <div><div class="etiquette">Par gramme</div><div id="cours-g" class="valeur-p">—</div></div>
-        <div><div class="etiquette">Par once</div><div id="cours-oz" class="valeur-p">—</div></div>
-        <div><div class="etiquette">Or fin de la pièce</div><div id="or-fin" class="valeur-p">—</div></div>
-        <div><div class="etiquette">Mis à jour</div><div id="maj" class="valeur-p">—</div></div>
+        <div><div class="etiquette">1 gramme</div><div id="cours-g" class="valeur-p">—</div></div>
+        <div><div class="etiquette">1 once (31,1 g)</div><div id="cours-oz" class="valeur-p">—</div></div>
+        <div><div class="etiquette">Or pur dans la pièce</div><div id="or-fin" class="valeur-p">—</div></div>
+        <div><div class="etiquette">Mis à jour à</div><div id="maj" class="valeur-p">—</div></div>
       </div>
     </section>
 
     <!-- Identification par photo -->
-    <section class="carte">
-      <h2>Identifier ma pièce <span class="badge">photo</span></h2>
-      <p class="note">Prenez l'avers (face) et le revers (pile), bien éclairés et nets.</p>
+    <section class="bloc">
+      <h2>Reconnaître ma pièce en photo</h2>
+      <p class="note">Photographiez les deux côtés, à plat et bien éclairés.</p>
       <div class="photos">
         <label class="photo">
           <input id="ph-avers" type="file" accept="image/*" capture="environment">
-          <img id="apercu-avers" alt="" hidden><span>Avers</span>
+          <img id="apercu-avers" alt="" hidden><span>Côté face</span>
         </label>
         <label class="photo">
           <input id="ph-revers" type="file" accept="image/*" capture="environment">
-          <img id="apercu-revers" alt="" hidden><span>Revers</span>
+          <img id="apercu-revers" alt="" hidden><span>Côté pile</span>
         </label>
       </div>
-      <button id="btn-identifier" class="bouton" disabled>Identifier</button>
+      <button id="btn-identifier" class="bouton" disabled>Reconnaître la pièce</button>
       <div id="resultat-id" class="resultat" hidden></div>
     </section>
 
@@ -112,11 +147,11 @@
   <dialog id="feuille" class="feuille">
     <div class="poignee"></div>
     <h2>Choisir une pièce</h2>
-    <input id="recherche" class="recherche" type="search" placeholder="Rechercher : napo, kruger, 20 CHF…"
+    <input id="recherche" class="recherche" type="search" placeholder="napo, kruger, 20 CHF…"
            autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     <ul id="liste-pieces"></ul>
-    <p id="aucun-resultat" class="note" hidden>Aucune pièce trouvée. Essayez un autre mot,
-      ou l'identification par photo.</p>
+    <p id="aucun-resultat" class="note" hidden>Aucune pièce ne correspond. Essayez un autre mot
+      ou la reconnaissance par photo.</p>
     <button class="lien" onclick="this.closest('dialog').close()">Fermer</button>
   </dialog>
 
