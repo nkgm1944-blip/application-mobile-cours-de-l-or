@@ -193,6 +193,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   font-size: 14px; color: var(--doux); animation: monteDoux .4s both;
 }
 .projection-texte b { color: var(--texte); }
+.projection-texte small { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.4; }
 
 /* ---------- Blocs ---------- */
 .bloc {
@@ -423,8 +424,6 @@ footer { margin-top: 20px; }
 /* Verdict acheter / vendre */
 .verdict { margin-top: 14px; background: var(--bloc); border-radius: 18px; padding: 16px; }
 .verdict h3 { margin: 0; font-size: 19px; }
-.verdict .ton-vendre { color: var(--hausse); }
-.verdict .ton-acheter { color: var(--or-texte); }
 .verdict .ton-neutre { color: var(--texte); }
 .verdict p { margin: 8px 0 0; font-size: 15px; color: var(--doux); }
 .verdict p b { color: var(--texte); }

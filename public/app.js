@@ -217,11 +217,13 @@ function afficher({ instant = false } = {}) {
   if (etat.projection && !instant) {
     const h = HORIZONS[etat.projection];
     const f = futur?.[futur.length - 1];
-    txt.innerHTML = !f ? "Calcul de la projection…" :
-      `D'après les variations réelles de l'or sur un an, votre pièce devrait valoir ${h.dans}
-       entre <b>${fmt(f.lo68)}</b> et <b>${fmt(f.hi68)}</b> dans 2 cas sur 3,
-       et entre <b>${fmt(f.lo95)}</b> et <b>${fmt(f.hi95)}</b> dans 19 cas sur 20.
-       C'est une zone probable, pas une prédiction : personne ne sait si l'or va monter ou baisser.`;
+    const { fiabilite, erreur } = projectionActuelle() || {};
+    txt.innerHTML = erreur ? "Projection indisponible pour le moment. Réessayez dans quelques minutes."
+      : !f ? "Calcul de la projection…"
+      : `L'or de votre pièce vaudra probablement, ${h.dans}, entre <b>${fmt(f.lo68)}</b> et <b>${fmt(f.hi68)}</b> (2 chances sur 3).
+         Presque sûrement entre <b>${fmt(f.lo95)}</b> et <b>${fmt(f.hi95)}</b> (19 chances sur 20).
+         <small>Méthode testée sur ${fiabilite.tests} dates passées depuis ${fiabilite.depuis.slice(0, 4)} : l'or a fini dans la zone foncée ${fiabilite.dans68} % du temps,
+         dans la zone claire ${fiabilite.dans95} %. Elle indique de combien l'or peut bouger, pas s'il va monter ou baisser : ça, personne ne sait le prévoir.</small>`;
   }
   const msg = $("courbe-message");
   msg.hidden = !!pts;
@@ -274,41 +276,55 @@ const transparence = (hex, a) => {
 
 // ---------------------------------------------------------------------
 //  PROJECTION : zone où le cours a des chances de se trouver
-//  Calcul : on mesure de combien l'or bouge d'un jour à l'autre sur la
-//  dernière année (vraies données), et on en déduit l'écart probable dans
-//  une semaine ou un mois. Le centre reste le prix d'aujourd'hui : on ne
-//  prétend pas savoir si l'or va monter ou baisser.
+//  Le calcul est fait par le serveur (lib/projection.js : trois modèles
+//  combinés, sur 10 ans de cours). Ici on ne fait que le dessiner.
+//  Le centre reste le prix d'aujourd'hui : on ne prétend pas savoir si
+//  l'or va monter ou baisser.
 // ---------------------------------------------------------------------
 const HORIZONS = {
-  "1w": { jours: 7, seances: 5, dans: "dans une semaine" },
-  "1m": { jours: 30, seances: 21, dans: "dans un mois" },
+  "1w": { jours: 7, dans: "dans une semaine" },
+  "1m": { jours: 30, dans: "dans un mois" },
 };
-function volatiliteJour() {
-  const pts = etat.series["1y"]?.points; // un point par jour de cotation
-  if (!pts || pts.length < 60) return null;
-  const r = [];
-  for (let i = 1; i < pts.length; i++) r.push(Math.log(pts[i].v / pts[i - 1].v));
-  const m = r.reduce((a, b) => a + b, 0) / r.length;
-  return Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / (r.length - 1));
+const projections = {}; // réponses du serveur, par horizon + devise
+const projectionActuelle = (h = etat.projection) => projections[h + etat.devise];
+
+async function chargerProjection(h) {
+  const cle = h + etat.devise, devise = etat.devise;
+  if (projections[cle]?.etapes && Date.now() - projections[cle].recu < 3600_000) return;
+  try {
+    const r = await fetch(`/api/projection?horizon=${h}&devise=${devise}`);
+    if (!r.ok) throw new Error();
+    projections[cle] = { ...(await r.json()), recu: Date.now() };
+  } catch {
+    projections[cle] ??= { erreur: true };
+  }
 }
+
+// Transforme les étapes (une par séance) en points à dessiner
 function calculerProjection(pts, valeurPoint) {
-  const sigma = volatiliteJour();
-  if (!sigma) return null;
-  const h = HORIZONS[etat.projection];
+  const etapes = projectionActuelle()?.etapes;
+  if (!etapes) return null;
   const dernier = pts[pts.length - 1];
   const v0 = valeurPoint(dernier);
-  const n = Math.min(pts.length, 400); // nombre de points dessinés dans le futur
-  const futur = [];
-  for (let k = 0; k <= n; k++) {
-    const s = sigma * Math.sqrt((h.seances * k) / n); // l'écart grandit avec le temps
-    futur.push({
-      t: dernier.t + (h.jours * 864e5 * k) / n,
-      med: v0,
-      lo68: v0 * Math.exp(-s), hi68: v0 * Math.exp(s),               // 2 chances sur 3
-      lo95: v0 * Math.exp(-1.96 * s), hi95: v0 * Math.exp(1.96 * s), // 19 chances sur 20
-    });
-  }
-  return futur;
+  const H = etapes.length - 1;
+  const n = Math.min(pts.length, 400);
+  return Array.from({ length: n + 1 }, (_, k) => {
+    const x = (H * k) / n;
+    const a = Math.min(Math.floor(x), H - 1);
+    // entre deux séances, l'écart grandit comme la racine du temps
+    const f = (Math.sqrt(x) - Math.sqrt(a)) / (Math.sqrt(a + 1) - Math.sqrt(a));
+    const val = (c) => v0 * (etapes[a][c] + (etapes[a + 1][c] - etapes[a][c]) * f);
+    return {
+      t: dernier.t + (HORIZONS[etat.projection].jours * 864e5 * k) / n,
+      med: v0, lo68: val("lo68"), hi68: val("hi68"), lo95: val("lo95"), hi95: val("hi95"),
+    };
+  });
+}
+
+// Chances (en %) que le cours soit à la fin au-dessus de « facteur » × prix actuel
+function chancesAuDessus(projection, facteur) {
+  const c = projection?.centiles;
+  return c ? 100 - c.filter((x) => x < facteur).length : null;
 }
 
 // Petit module ajouté à Chart.js : ligne de départ en pointillés
@@ -747,7 +763,7 @@ function appliquerTheme(theme) {
 }
 
 // =====================================================================
-//  FICHE D'UNE PIÈCE : pièce qui tourne, infos, verdict acheter / vendre
+//  FICHE D'UNE PIÈCE : pièce qui tourne, infos, niveau du prix et chances de rentabilité
 //  « id » : une pièce du catalogue, OU le résultat de la reconnaissance
 //  photo ({ pieceId, nom, annee, atelier, etat, confiance, … }).
 // =====================================================================
@@ -809,13 +825,15 @@ function ouvrirFiche(source, photosFiche = null) {
   afficherVerdict(piece);
 }
 
-// Acheter ou vendre ? On compare le cours d'aujourd'hui à celui de la
+// Prix haut ou bas, et chances d'être rentable. On ne dit PAS « achetez » ou
+// « vendez » : testé sur 10 ans, un prix bas n'annonçait pas une hausse, ni
+// un prix haut une baisse. On compare le cours d'aujourd'hui à celui de la
 // dernière année (vraies données). Ce n'est PAS une prédiction.
 async function afficherVerdict(piece) {
   const zone = $("fiche-verdict");
   if (!piece.orFin) { zone.innerHTML = `<h3 class="ton-neutre">Valeur inconnue</h3><p>Cette pièce n'est pas dans le catalogue et son poids d'or n'a pas pu être estimé. Montrez-la à un négociant.</p>`; return; }
   zone.innerHTML = `<p>Comparaison avec la dernière année…</p>`;
-  if (!etat.series["1y"]?.points) await chargerHistorique("1y");
+  await Promise.all([etat.series["1y"]?.points ? null : chargerHistorique("1y"), chargerProjection("1m")]);
   const pts = etat.series["1y"]?.points;
   if (!pts || pts.length < 30) { zone.innerHTML = `<h3 class="ton-neutre">Avis indisponible</h3><p>Historique sur 1 an indisponible pour le moment.</p>`; return; }
 
@@ -834,28 +852,22 @@ async function afficherVerdict(piece) {
   const reventeAujourdhui = valeur(pts[pts.length - 1]) * (1 - p.decote / 100);
   const gain = reventeAujourdhui - achatIlYaUnAn;
 
-  let titre, ton, texte;
-  if (position >= 0.75) {
-    titre = "Plutôt un bon moment pour vendre"; ton = "ton-vendre";
-    texte = `L'or est proche de son <b>plus haut de l'année</b>, ${fmtNb(Math.abs(ecart), 1)} % au-dessus de sa moyenne. Pour acheter, c'est un moment cher.`;
-  } else if (position <= 0.3) {
-    titre = "Plutôt un bon moment pour acheter"; ton = "ton-acheter";
-    texte = `L'or est dans le <b>bas de sa fourchette de l'année</b> (${signe(ecart)}${fmtNb(Math.abs(ecart), 1)} % par rapport à sa moyenne). Pour vendre, mieux vaut attendre si vous pouvez.`;
-  } else {
-    titre = "Moment neutre"; ton = "ton-neutre";
-    texte = `L'or est au milieu de sa fourchette de l'année (${signe(ecart)}${fmtNb(Math.abs(ecart), 1)} % par rapport à sa moyenne). Pas d'avantage net pour acheter ou vendre.`;
-  }
+  const parRapport = `${fmtNb(Math.abs(ecart), 1)} % ${ecart >= 0 ? "au-dessus" : "en dessous"} de sa moyenne sur un an`;
+  const titre = position >= 0.75 ? "Prix haut pour l'année" : position <= 0.3 ? "Prix bas pour l'année" : "Prix moyen pour l'année";
+  const chances = chancesAuDessus(projectionActuelle("1m"), 1 + seuil / 100);
+  const chancesTxt = chances == null ? "" : chances < 1 ? "moins de 1 chance sur 100" : `environ ${chances} chance${chances > 1 ? "s" : ""} sur 100`;
   zone.innerHTML = `
-    <h3 class="${ton}">${titre}</h3>
-    <p>${texte}</p>
+    <h3 class="ton-neutre">${titre}</h3>
+    <p>L'or est <b>${parRapport}</b>.</p>
     <div class="fourchette" aria-label="Position du cours dans sa fourchette sur un an">
       <div class="fourchette-barre"><span id="fourchette-point" style="left: 0%"></span></div>
       <div class="fourchette-legende"><span>Plus bas sur 1 an</span><span>Plus haut</span></div>
     </div>
     <p>Achetée il y a un an chez un négociant (≈ ${fmt(achatIlYaUnAn)}) et revendue aujourd'hui (≈ ${fmt(reventeAujourdhui)}) :
       <b>${gain >= 0 ? "gain" : "perte"} de ${fmt(Math.abs(gain))}</b>.</p>
-    <p>Achetée aujourd'hui, elle devient rentable à la revente si l'or monte d'environ <b>${fmtNb(seuil, 1)} %</b> (marges du négociant).</p>
-    <p class="note">Basé sur les 12 derniers mois. Pas une prédiction ni un conseil.${piece.estimee ? " Poids d'or estimé par Claude, à vérifier." : ""}</p>`;
+    <p><b>Si vous achetez maintenant</b>, l'or doit monter d'environ <b>${fmtNb(seuil, 1)} %</b> pour couvrir les marges du négociant${chancesTxt ? ` : <b>${chancesTxt}</b> d'y arriver en un mois` : ""}. L'or se garde plutôt des années.</p>
+    <p><b>Si vous vendez maintenant</b>, un négociant vous en donnerait environ <b>${fmt(reventeAujourdhui)}</b>.</p>
+    <p class="note">Un prix bas ne veut pas dire que l'or va remonter, ni un prix haut qu'il va baisser. ${piece.estimee ? " Poids d'or estimé par Claude, à vérifier." : ""}</p>`;
   requestAnimationFrame(() => setTimeout(() => { const pt = $("fourchette-point"); if (pt) pt.style.left = position * 100 + "%"; }, 50));
 }
 
@@ -916,10 +928,11 @@ function demarrer() {
 
   // Devise
   document.querySelectorAll(".devises button").forEach((b) =>
-    b.addEventListener("click", () => {
+    b.addEventListener("click", async () => {
       etat.devise = b.dataset.devise;
       localStorage.setItem("devise", etat.devise);
       afficher();
+      if (etat.projection) { await chargerProjection(etat.projection); afficher(); }
     }));
 
   // Projection : semaine ou mois à venir (on retouche le bouton pour l'enlever)
@@ -931,7 +944,7 @@ function demarrer() {
       afficher();
       await Promise.all([
         etat.series[etat.periode]?.points ? null : chargerHistorique(etat.periode),
-        etat.series["1y"]?.points ? null : chargerHistorique("1y"), // sert à mesurer les variations
+        etat.projection && chargerProjection(etat.projection),
       ]);
       afficher();
     }));

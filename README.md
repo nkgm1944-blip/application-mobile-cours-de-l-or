@@ -8,8 +8,11 @@ Vreneli, Souverain, Krugerrand, Philharmonique, American Eagle, 20 francs belges
 20 lires…), en euros ou en francs suisses.
 
 - Courbe 24 h / 1 semaine / 1 mois / 1 an : glissez le doigt pour voir le prix à chaque instant.
-- Fiche de chaque pièce : caractéristiques, prix chez un négociant, et un indicateur
-  « plutôt acheter / plutôt vendre » calculé sur le cours des 12 derniers mois.
+- Fiche de chaque pièce : caractéristiques, prix chez un négociant, niveau du prix sur
+  l'année et chances qu'un achat devienne rentable en un mois.
+- Projection à une semaine ou un mois : zone probable calculée avec trois modèles combinés
+  (GARCH simulé, historique sur 10 ans, volatilité sur un an). Elle ne prédit pas le sens.
+  `npm run fiabilite` refait le test sur le passé et met à jour les chiffres affichés.
 - Reconnaissance gratuite : photographiez la pièce, puis trouvez-la par taille, pays ou motif
   gravé ; la fiche animée s'ouvre avec vos photos. (Reconnaissance automatique par Claude
   possible en option, payante : voir l'étape 3.)
@@ -43,6 +46,7 @@ dev-server.js      ← serveur de test sur votre ordinateur (facultatif)
 | [Fuse.js](https://www.fusejs.io) | recherche qui tolère les fautes (« krugerand », « napolon ») | navigateur |
 | [browser-image-compression](https://github.com/Donaldcwl/browser-image-compression) | réduit les photos avant l'envoi | navigateur |
 | [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) | historique du cours | serveur |
+| [simple-statistics](https://simple-statistics.github.io) | calculs de la projection | serveur |
 | [@anthropic-ai/sdk](https://github.com/anthropics/anthropic-sdk-typescript) + [zod](https://zod.dev) | identification photo avec Claude, réponse vérifiée | serveur |
 
 Les bibliothèques du navigateur sont copiées dans `public/vendor/` au moment où Vercel

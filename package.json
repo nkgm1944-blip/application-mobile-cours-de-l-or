@@ -5,10 +5,12 @@
   "scripts": {
     "dev": "node dev-server.js",
     "vendor": "node scripts/vendor.mjs",
-    "predev": "npm run vendor"
+    "predev": "npm run vendor",
+    "fiabilite": "node scripts/fiabilite.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
+    "simple-statistics": "^8.0.1",
     "yahoo-finance2": "^4.0.6",
     "zod": "^4.6.7"
   },
