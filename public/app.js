@@ -30,6 +30,7 @@ const etat = {
   cours: null,        // { eurParGramme, eurParOnce, chfParEur, misAJour, source }
   series: {},         // par période : { points:[{t,v,c}], source } ou { erreur }
   survol: null,       // index du point touché sur la courbe
+  projection: null,   // "1w" ou "1m" : zone probable de la semaine / du mois à venir
 };
 
 // ---------- Outils ----------
@@ -147,6 +148,9 @@ function afficher({ instant = false } = {}) {
   const serie = serieAffichee();
   const pts = serie.points;
   const valeurPoint = (p) => p.v * taux(p) * piece.orFin;
+  const futur = etat.projection && pts ? calculerProjection(pts, valeurPoint) : null;
+  const base = pts ? pts.length - 1 : 0; // index d'« aujourd'hui » sur la courbe
+  const fSurvol = futur && etat.survol !== null && etat.survol > base ? futur[etat.survol - base] : null;
 
   $("nom-piece").textContent = piece.nom;
   $("face").textContent = piece.face || "OR";
@@ -171,8 +175,14 @@ function afficher({ instant = false } = {}) {
   let hausse = true;
   const pastille = $("variation");
 
-  if (pts && pts.length >= 2) {
-    const i = etat.survol ?? pts.length - 1;
+  if (fSurvol) {
+    // doigt sur la partie « projection »
+    prix = fSurvol.med;
+    pastille.className = "pastille neutre";
+    pastille.textContent = `entre ${fmt(fSurvol.lo68)} et ${fmt(fSurvol.hi68)}`;
+    sousTitre = fmtDate(fSurvol.t, "1m") + ", projection";
+  } else if (pts && pts.length >= 2) {
+    const i = Math.min(etat.survol ?? base, base);
     const depart = valeurPoint(pts[0]);
     const arrivee = valeurPoint(pts[i]);
     const diff = arrivee - depart;
@@ -199,8 +209,20 @@ function afficher({ instant = false } = {}) {
   $("sous-titre").textContent = sousTitre;
 
   // --- Courbe ---
-  dessinerCourbe(pts ? pts.map(valeurPoint) : null);
-  placerBulle(pts, valeurPoint);
+  dessinerCourbe(pts ? pts.map(valeurPoint) : null, futur);
+  placerBulle(pts, valeurPoint, futur);
+  document.querySelectorAll(".projection button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.proj === etat.projection));
+  const txt = $("projection-texte");
+  txt.hidden = !etat.projection;
+  if (etat.projection && !instant) {
+    const h = HORIZONS[etat.projection];
+    const f = futur?.[futur.length - 1];
+    txt.innerHTML = !f ? "Calcul de la projection…" :
+      `D'après les variations réelles de l'or sur un an, votre pièce devrait valoir ${h.dans}
+       entre <b>${fmt(f.lo68)}</b> et <b>${fmt(f.hi68)}</b> dans 2 cas sur 3,
+       et entre <b>${fmt(f.lo95)}</b> et <b>${fmt(f.hi95)}</b> dans 19 cas sur 20.
+       C'est une zone probable, pas une prédiction : personne ne sait si l'or va monter ou baisser.`;
+  }
   const msg = $("courbe-message");
   msg.hidden = !!pts;
   msg.textContent = serie.erreur || "Chargement de la courbe…";
@@ -250,6 +272,45 @@ const transparence = (hex, a) => {
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 };
 
+// ---------------------------------------------------------------------
+//  PROJECTION : zone où le cours a des chances de se trouver
+//  Calcul : on mesure de combien l'or bouge d'un jour à l'autre sur la
+//  dernière année (vraies données), et on en déduit l'écart probable dans
+//  une semaine ou un mois. Le centre reste le prix d'aujourd'hui : on ne
+//  prétend pas savoir si l'or va monter ou baisser.
+// ---------------------------------------------------------------------
+const HORIZONS = {
+  "1w": { jours: 7, seances: 5, dans: "dans une semaine" },
+  "1m": { jours: 30, seances: 21, dans: "dans un mois" },
+};
+function volatiliteJour() {
+  const pts = etat.series["1y"]?.points; // un point par jour de cotation
+  if (!pts || pts.length < 60) return null;
+  const r = [];
+  for (let i = 1; i < pts.length; i++) r.push(Math.log(pts[i].v / pts[i - 1].v));
+  const m = r.reduce((a, b) => a + b, 0) / r.length;
+  return Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / (r.length - 1));
+}
+function calculerProjection(pts, valeurPoint) {
+  const sigma = volatiliteJour();
+  if (!sigma) return null;
+  const h = HORIZONS[etat.projection];
+  const dernier = pts[pts.length - 1];
+  const v0 = valeurPoint(dernier);
+  const n = Math.min(pts.length, 400); // nombre de points dessinés dans le futur
+  const futur = [];
+  for (let k = 0; k <= n; k++) {
+    const s = sigma * Math.sqrt((h.seances * k) / n); // l'écart grandit avec le temps
+    futur.push({
+      t: dernier.t + (h.jours * 864e5 * k) / n,
+      med: v0,
+      lo68: v0 * Math.exp(-s), hi68: v0 * Math.exp(s),               // 2 chances sur 3
+      lo95: v0 * Math.exp(-1.96 * s), hi95: v0 * Math.exp(1.96 * s), // 19 chances sur 20
+    });
+  }
+  return futur;
+}
+
 // Petit module ajouté à Chart.js : ligne de départ en pointillés
 // + ligne verticale et point à l'endroit touché par le doigt.
 const reperes = {
@@ -263,9 +324,19 @@ const reperes = {
     ctx.setLineDash([3, 5]);
     ctx.strokeStyle = transparence(css("--doux"), 0.45);
     ctx.beginPath(); ctx.moveTo(zone.left, y0); ctx.lineTo(zone.right, y0); ctx.stroke();
+    // séparation « aujourd'hui » quand la projection est affichée
+    if (chart.$base != null) {
+      const xb = scales.x.getPixelForValue(chart.$base);
+      ctx.strokeStyle = transparence(css("--doux"), 0.6);
+      ctx.beginPath(); ctx.moveTo(xb, zone.top - 6); ctx.lineTo(xb, zone.bottom); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = css("--doux"); ctx.font = "12px Bricolage, system-ui, sans-serif";
+      ctx.textAlign = "left"; ctx.fillText("projection", xb + 6, zone.top + 4);
+    }
     const i = etat.survol;
-    if (i !== null && i < valeurs.length) {
-      const x = scales.x.getPixelForValue(i), y = scales.y.getPixelForValue(valeurs[i]);
+    const centre = chart.data.datasets[5].data;
+    if (i !== null && (valeurs[i] ?? centre[i]) != null) {
+      const x = scales.x.getPixelForValue(i), y = scales.y.getPixelForValue(valeurs[i] ?? centre[i]);
       ctx.setLineDash([]);
       ctx.strokeStyle = transparence(css("--texte"), 0.4);
       ctx.beginPath(); ctx.moveTo(x, 44); ctx.lineTo(x, zone.bottom); ctx.stroke();
@@ -278,6 +349,11 @@ const reperes = {
     ctx.restore();
   },
 };
+
+const bande = (remplirJusqua, opacite) => ({
+  data: [], borderWidth: 0, pointRadius: 0, tension: 0, fill: remplirJusqua,
+  backgroundColor: () => transparence(css("--or"), opacite ?? 0),
+});
 
 function creerGraphique() {
   return new Chart($("canvas-courbe"), {
@@ -297,7 +373,11 @@ function creerGraphique() {
         g.addColorStop(1, transparence(css("--or"), 0));
         return g;
       },
-    }] },
+    },
+    // Projection : zones 19 chances sur 20 (1-2) et 2 chances sur 3 (3-4), centre (5)
+    bande(2, 0.13), bande(false), bande(4, 0.24), bande(false),
+    { data: [], borderColor: () => css("--or"), borderDash: [5, 5], borderWidth: 1.5, pointRadius: 0, fill: false },
+    ] },
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -312,7 +392,7 @@ function creerGraphique() {
   });
 }
 
-function dessinerCourbe(valeurs) {
+function dessinerCourbe(valeurs, futur) {
   if (!valeurs || valeurs.length < 2) {
     graphique?.destroy();
     graphique = null;
@@ -320,11 +400,17 @@ function dessinerCourbe(valeurs) {
     return;
   }
   graphique ??= creerGraphique();
-  graphique.data.labels = valeurs.map((_, i) => i);
+  const n = valeurs.length + (futur ? futur.length - 1 : 0);
+  graphique.data.labels = Array.from({ length: n }, (_, i) => i);
   graphique.data.datasets[0].data = valeurs;
+  const avant = Array(valeurs.length - 1).fill(null); // la projection part d'aujourd'hui
+  ["hi95", "lo95", "hi68", "lo68", "med"].forEach((cle, j) => {
+    graphique.data.datasets[j + 1].data = futur ? avant.concat(futur.map((f) => f[cle])) : [];
+  });
+  graphique.$base = futur ? valeurs.length - 1 : null;
   graphique.update("none");
-  // nouvelle période / pièce / devise : la courbe se « dessine » de gauche à droite
-  const cle = etat.periode + etat.piece.id + etat.devise;
+  // nouvelle période / pièce / devise / projection : la courbe se « dessine » de gauche à droite
+  const cle = etat.periode + etat.piece.id + etat.devise + (futur ? etat.projection : "");
   if (cle !== cleCourbe) {
     cleCourbe = cle;
     const c = $("canvas-courbe");
@@ -333,12 +419,18 @@ function dessinerCourbe(valeurs) {
 }
 
 // Bulle au-dessus du doigt : prix et date du point touché
-function placerBulle(pts, valeurPoint) {
+function placerBulle(pts, valeurPoint, futur) {
   const bulle = $("bulle");
   if (!graphique || !pts || etat.survol === null) { bulle.hidden = true; return; }
   const i = etat.survol;
-  $("bulle-prix").textContent = fmt(valeurPoint(pts[i]));
-  $("bulle-date").textContent = fmtDate(pts[i].t, etat.periode);
+  const f = futur && i > pts.length - 1 ? futur[i - (pts.length - 1)] : null;
+  if (f) {
+    $("bulle-prix").textContent = `${fmt(f.lo68)} à ${fmt(f.hi68)}`;
+    $("bulle-date").textContent = fmtDate(f.t, "1m") + " (projection)";
+  } else {
+    $("bulle-prix").textContent = fmt(valeurPoint(pts[i]));
+    $("bulle-date").textContent = fmtDate(pts[i].t, etat.periode);
+  }
   bulle.hidden = false;
   const x = graphique.scales.x.getPixelForValue(i);
   const demi = bulle.offsetWidth / 2;
@@ -830,10 +922,25 @@ function demarrer() {
       afficher();
     }));
 
+  // Projection : semaine ou mois à venir (on retouche le bouton pour l'enlever)
+  document.querySelectorAll(".projection button").forEach((b) =>
+    b.addEventListener("click", async () => {
+      etat.projection = etat.projection === b.dataset.proj ? null : b.dataset.proj;
+      etat.survol = null;
+      if (etat.projection) etat.periode = etat.projection; // 1 semaine passée + 1 semaine à venir, etc.
+      afficher();
+      await Promise.all([
+        etat.series[etat.periode]?.points ? null : chargerHistorique(etat.periode),
+        etat.series["1y"]?.points ? null : chargerHistorique("1y"), // sert à mesurer les variations
+      ]);
+      afficher();
+    }));
+
   // Périodes
   document.querySelectorAll(".onglets button").forEach((b) =>
     b.addEventListener("click", async () => {
       etat.periode = b.dataset.periode;
+      if (etat.projection !== etat.periode) etat.projection = null;
       etat.survol = null;
       afficher();
       await chargerHistorique(etat.periode);

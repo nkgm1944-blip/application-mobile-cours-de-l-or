@@ -179,6 +179,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .onglets { margin-top: 12px; --n: 4; }
 .onglets button { padding: 9px 4px; }
 
+/* Projection (zone probable des semaines à venir) */
+.projection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.projection span { color: var(--doux); font-size: 14px; margin-right: 2px; }
+.projection button {
+  border: 1px dashed var(--or-fonce); background: none; color: var(--or-texte);
+  border-radius: 999px; padding: 7px 13px; font-size: 14px; font-weight: 600;
+  transition: background-color .2s, color .2s;
+}
+.projection button[aria-pressed="true"] { background: var(--or); color: var(--sur-or); border-style: solid; border-color: var(--or); }
+.projection-texte {
+  margin: 10px 0 0; padding: 12px 14px; border-radius: 16px; background: var(--bloc);
+  font-size: 14px; color: var(--doux); animation: monteDoux .4s both;
+}
+.projection-texte b { color: var(--texte); }
+
 /* ---------- Blocs ---------- */
 .bloc {
   background: var(--bloc); border-radius: var(--rayon); padding: 18px;
