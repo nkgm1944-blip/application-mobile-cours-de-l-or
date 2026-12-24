@@ -18,6 +18,8 @@ Vreneli, Souverain, Krugerrand, Philharmonique, American Eagle, 20 francs belges
   possible en option, payante : voir l'étape 3.)
 - Ma collection : valeur de votre stock, plus-value, et impôt à la revente
   (taxe forfaitaire de 11,5 % ou régime des plus-values).
+- Sauvegarde de la collection dans un fichier, à restaurer sur un autre appareil.
+- Appli installable, qui s'ouvre sans réseau avec le dernier prix connu et sa date.
 - Mode sombre ou clair.
 
 ## Organisation des fichiers
@@ -27,6 +29,8 @@ public/            ← ce que voit le navigateur
   index.html         la page
   style.css          le style (thème sombre)
   app.js             la logique : prix, courbe, primes, photos
+  manifest.webmanifest, icones/   nom et icône de l'appli installée
+  sw.js              mode hors ligne, fabriqué par Workbox (« npm run vendor »)
   coins.js           ★ LA LISTE DES PIÈCES (c'est ici qu'on en ajoute)
 api/               ← fonctions serveur (exécutées chez Vercel, jamais dans le navigateur)
   price.js           GET  /api/price      cours de l'or en direct
@@ -45,6 +49,7 @@ dev-server.js      ← serveur de test sur votre ordinateur (facultatif)
 | [Chart.js](https://www.chartjs.org) | la courbe | navigateur |
 | [Fuse.js](https://www.fusejs.io) | recherche qui tolère les fautes (« krugerand », « napolon ») | navigateur |
 | [browser-image-compression](https://github.com/Donaldcwl/browser-image-compression) | réduit les photos avant l'envoi | navigateur |
+| [Workbox](https://developer.chrome.com/docs/workbox) | appli installable et mode hors ligne | construction du site |
 | [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) | historique du cours | serveur |
 | [simple-statistics](https://simple-statistics.github.io) | calculs de la projection | serveur |
 | [@anthropic-ai/sdk](https://github.com/anthropics/anthropic-sdk-typescript) + [zod](https://zod.dev) | identification photo avec Claude, réponse vérifiée | serveur |
@@ -143,7 +148,10 @@ Vercel redéploie automatiquement en une minute, et le lien reste le même.
 ### Astuce téléphone
 
 Sur iPhone, ouvrez le lien dans Safari → bouton Partager → **Sur l'écran d'accueil**.
-L'app s'ouvre alors en plein écran comme une vraie application.
+Sur Android, touchez **Installer** en bas de la page.
+
+Sur iPhone, l'appli installée a sa propre mémoire, séparée de Safari : sauvegardez d'abord
+votre collection dans un fichier, puis restaurez-la dans l'appli.
 
 ---
 
@@ -155,6 +163,9 @@ Il faut [Node.js](https://nodejs.org) 20 ou plus récent.
 npm install
 npm run dev          # puis ouvrez http://localhost:3000
 ```
+
+Le mode hors ligne est coupé sur `localhost`, pour que vos modifications s'affichent tout de
+suite. Pour l'essayer : http://127.0.0.1:3000.
 
 Pour tester la photo en local : `ANTHROPIC_API_KEY=sk-ant-... npm run dev`.
 

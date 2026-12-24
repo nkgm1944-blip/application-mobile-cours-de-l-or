@@ -443,3 +443,17 @@ footer { margin-top: 20px; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .apparition { opacity: 1; }
 }
+
+/* ---------- Sauvegarde, installation, mise à jour ---------- */
+.sauvegarde { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.etapes { margin: 12px 0 0; }
+.etapes small { display: block; margin-top: 8px; font-size: 13px; color: var(--doux); }
+.nouvelle-version {
+  position: fixed; z-index: 10; left: 50%; transform: translateX(-50%);
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: 14px; white-space: nowrap;
+  padding: 8px 8px 8px 18px; border-radius: 99px;
+  background: #f5f1e6; color: #0e1a36; font-size: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+.nouvelle-version button { border: 0; border-radius: 99px; padding: 8px 14px; background: #f2c14e; color: #0e1a36; font-weight: 700; }
+.fisc-ligne span:last-child { white-space: nowrap; }

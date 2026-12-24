@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0e1a36">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Or en direct">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icones/apple-180.png">
   <meta name="description" content="Valeur en direct des pièces d'or en euros ou francs suisses : Napoléon, Vreneli, Souverain, Krugerrand…">
   <title>Or en direct</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='44' fill='%23f2c14e'/><circle cx='50' cy='50' r='34' fill='none' stroke='%23b8862b' stroke-width='4'/></svg>">
@@ -90,6 +93,13 @@
       <p id="collection-vide" class="collection-vide">Ajoutez vos pièces pour connaître la valeur de votre stock et votre plus-value.</p>
       <div id="fisc" class="fisc" hidden></div>
       <button id="btn-ajouter" class="bouton secondaire">Ajouter des pièces</button>
+      <div class="sauvegarde">
+        <button id="btn-sauvegarder" class="lien" hidden>Sauvegarder dans un fichier</button>
+        <button id="btn-restaurer" class="lien">Restaurer une sauvegarde</button>
+        <input id="fichier-sauvegarde" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p id="collection-message" class="note" role="status" hidden></p>
+      <p class="note">Vos pièces restent sur cet appareil, rien n'est envoyé. Le fichier permet de les retrouver sur un autre téléphone.</p>
     </section>
 
     <!-- Prix chez un négociant (estimés) -->
@@ -135,6 +145,15 @@
       <button id="btn-identifier" class="bouton">Trouver ma pièce</button>
       <button id="btn-guide" class="lien" hidden>Ou la chercher moi-même</button>
       <div id="resultat-id" class="resultat" hidden></div>
+    </section>
+
+    <!-- Installer le site comme une appli -->
+    <section id="installer" class="bloc" hidden>
+      <h2>Installer l'appli</h2>
+      <p class="note">Une icône sur votre écran d'accueil, et le dernier prix connu même sans réseau.</p>
+      <button id="btn-installer" class="bouton" hidden>Installer</button>
+      <p id="installer-ios" class="etapes" hidden>Touchez <b>Partager</b>, puis <b>Sur l'écran d'accueil</b>.
+        <small>L'appli installée a sa propre mémoire : si vous avez déjà des pièces dans Ma collection, sauvegardez-les d'abord dans un fichier, puis restaurez-le dans l'appli.</small></p>
     </section>
 
     <footer>
@@ -189,6 +208,21 @@
     </form>
     <button class="lien" onclick="this.closest('dialog').close()">Annuler</button>
   </dialog>
+
+  <!-- Restaurer une sauvegarde quand la collection n'est pas vide -->
+  <dialog id="restaurer" class="feuille" aria-labelledby="restaurer-titre">
+    <div class="poignee"></div>
+    <h2 id="restaurer-titre">Restaurer la sauvegarde</h2>
+    <p id="restaurer-texte"></p>
+    <button id="btn-remplacer" class="bouton">Remplacer ma collection</button>
+    <button id="btn-completer" class="bouton secondaire">Ajouter à ma collection</button>
+    <button class="lien" onclick="this.closest('dialog').close()">Annuler</button>
+  </dialog>
+
+  <!-- Une nouvelle version du site est prête -->
+  <div id="nouvelle-version" class="nouvelle-version" role="status" hidden>
+    <span>Nouvelle version prête</span><button id="btn-maj">Recharger</button>
+  </div>
 
   <!-- Fiche d'une pièce : pièce qui tourne (photos ou dessin), infos, verdict -->
   <dialog id="fiche" class="fiche" aria-labelledby="fiche-nom">

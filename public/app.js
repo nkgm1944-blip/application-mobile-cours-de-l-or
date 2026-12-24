@@ -35,6 +35,7 @@ const etat = {
 
 // ---------- Outils ----------
 const fmtNb = (n, d = 2) => n.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const estIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const signe = (n) => (n >= 0 ? "+" : "−");
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => DEVISES[etat.devise].fmt.format(n);
@@ -101,11 +102,30 @@ function noterReleve(t, v) {
 // =====================================================================
 //  RÉSEAU
 // =====================================================================
+// Chaque réponse du serveur est gardée sur l'appareil. Sans réseau, on relit la
+// dernière copie en indiquant sa date (« ancien ») : un vieux prix n'est jamais
+// présenté comme un prix en direct.
+async function lireApi(url) {
+  const cle = "copie-" + url;
+  try {
+    // no-store : sinon le navigateur ressort une vieille réponse sans le dire
+    const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout?.(20_000) });
+    if (!r.ok) throw new Error();
+    const data = await r.json();
+    try { localStorage.setItem(cle, JSON.stringify({ t: Date.now(), data })); } catch { /* mémoire pleine : tant pis */ }
+    return data;
+  } catch {
+    const copie = JSON.parse(localStorage.getItem(cle) || "null");
+    if (!copie) throw new Error("ni réseau, ni copie");
+    return { ...copie.data, ancien: copie.t };
+  }
+}
+const fmtMoment = (t) => new Date(t).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
 async function chargerCours() {
   try {
-    const r = await fetch("/api/price");
-    if (!r.ok) throw new Error();
-    etat.cours = await r.json();
+    etat.cours = await lireApi("/api/price");
+    if (etat.cours.ancien) throw new Error();
     noterReleve(Date.now(), etat.cours.eurParGramme);
     $("etat-direct").className = "etat-direct";
     $("etat-direct").textContent = "En direct";
@@ -117,9 +137,7 @@ async function chargerCours() {
 
 async function chargerHistorique(periode) {
   try {
-    const r = await fetch("/api/history?periode=" + periode);
-    if (!r.ok) throw new Error();
-    etat.series[periode] = await r.json();
+    etat.series[periode] = await lireApi("/api/history?periode=" + periode);
   } catch {
     const debut = Date.now() - DUREES_PERIODES[periode];
     const locaux = releves().filter((p) => p.t >= debut);
@@ -137,7 +155,7 @@ function serieAffichee() {
   if (!serie) return { chargement: true };
   if (serie.erreur) return { erreur: serie.erreur };
   if (etat.devise === "CHF" && !serie.points.every((p) => p.c)) return { erreur: "Historique en francs suisses indisponible. Passez en € pour voir la courbe." };
-  return { points: serie.points, source: serie.source };
+  return { points: serie.points, source: serie.source, ancien: serie.ancien };
 }
 
 // =====================================================================
@@ -204,6 +222,14 @@ function afficher({ instant = false } = {}) {
     pastille.textContent = serie.erreur ? "Variation indisponible" : "Chargement…";
     if (valeurDirecte) $("phrase").innerHTML = `Votre ${piece.nom} vaut environ <b>${fmt(valeurDirecte)}</b> en or.`;
   }
+  // Hors ligne : on dit de quand date le prix, au lieu de « depuis hier… »
+  const ancien = etat.cours?.ancien;
+  if (etat.survol === null && valeurDirecte && (ancien || serie.ancien)) {
+    $("phrase").innerHTML = ancien
+      ? `Cours en direct injoignable. Dernier prix connu, le ${fmtMoment(ancien)} : votre ${piece.nom} valait environ <b>${fmt(valeurDirecte)}</b> en or.`
+      : `Votre ${piece.nom} vaut environ <b>${fmt(valeurDirecte)}</b> en or.`;
+    if (serie.ancien) sousTitre += `, au ${fmtMoment(serie.ancien)}`;
+  }
   animerNombre($("prix"), prix, instant);
   document.documentElement.style.setProperty("--couleur", hausse ? "var(--hausse)" : "var(--baisse)");
   $("sous-titre").textContent = sousTitre;
@@ -217,10 +243,11 @@ function afficher({ instant = false } = {}) {
   if (etat.projection && !instant) {
     const h = HORIZONS[etat.projection];
     const f = futur?.[futur.length - 1];
-    const { fiabilite, erreur } = projectionActuelle() || {};
+    const { fiabilite, erreur, ancien } = projectionActuelle() || {};
+    const vieux = ancien || serie.ancien;
     txt.innerHTML = erreur ? "Projection indisponible pour le moment. Réessayez dans quelques minutes."
       : !f ? "Calcul de la projection…"
-      : `L'or de votre pièce vaudra probablement, ${h.dans}, entre <b>${fmt(f.lo68)}</b> et <b>${fmt(f.hi68)}</b> (2 chances sur 3).
+      : `${vieux ? `Projection faite avec les cours du ${fmtMoment(vieux)}. ` : ""}L'or de votre pièce vaudra probablement, ${h.dans}, entre <b>${fmt(f.lo68)}</b> et <b>${fmt(f.hi68)}</b> (2 chances sur 3).
          Presque sûrement entre <b>${fmt(f.lo95)}</b> et <b>${fmt(f.hi95)}</b> (19 chances sur 20).
          <small>Méthode testée sur ${fiabilite.tests} dates passées depuis ${fiabilite.depuis.slice(0, 4)} : l'or a fini dans la zone foncée ${fiabilite.dans68} % du temps,
          dans la zone claire ${fiabilite.dans95} %. Elle indique de combien l'or peut bouger, pas s'il va monter ou baisser : ça, personne ne sait le prévoir.</small>`;
@@ -253,7 +280,7 @@ function afficher({ instant = false } = {}) {
   // --- Cours de l'or (bas de page) ---
   if (etat.cours && tauxDirect) {
     $("pied-cours").innerHTML = `Or : <b>${fmt(etat.cours.eurParGramme * tauxDirect)}</b> le gramme, <b>${fmt(etat.cours.eurParOnce * tauxDirect)}</b> l'once.
-      Mis à jour à ${new Date(etat.cours.misAJour).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`;
+      Mis à jour ${ancien ? "le " + fmtMoment(etat.cours.misAJour) : "à " + new Date(etat.cours.misAJour).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`;
   }
 
   // --- Sources ---
@@ -292,9 +319,8 @@ async function chargerProjection(h) {
   const cle = h + etat.devise, devise = etat.devise;
   if (projections[cle]?.etapes && Date.now() - projections[cle].recu < 3600_000) return;
   try {
-    const r = await fetch(`/api/projection?horizon=${h}&devise=${devise}`);
-    if (!r.ok) throw new Error();
-    projections[cle] = { ...(await r.json()), recu: Date.now() };
+    const p = await lireApi(`/api/projection?horizon=${h}&devise=${devise}`);
+    projections[cle] = { ...p, recu: p.ancien ? 0 : Date.now() }; // copie : à redemander dès que possible
   } catch {
     projections[cle] ??= { erreur: true };
   }
@@ -674,7 +700,84 @@ function enregistrerCollection() {
   localStorage.setItem("collection", JSON.stringify(etat.collection));
 }
 
+// ---------- Sauvegarde de la collection dans un fichier ----------
+const ANNEE_MIN = 1900;
+
+function messageCollection(texte) {
+  $("collection-message").textContent = texte;
+  $("collection-message").hidden = !texte;
+}
+
+async function sauvegarderCollection() {
+  const jour = new Date().toLocaleDateString("sv-SE"); // aaaa-mm-jj
+  const contenu = JSON.stringify({ format: "or-en-direct", version: 1, date: new Date().toISOString(), collection: etat.collection }, null, 2);
+  const fichier = new File([contenu], `ma-collection-or-${jour}.json`, { type: "application/json" });
+  // iPhone / iPad : menu Partager (« Enregistrer dans Fichiers », Mail…)
+  if (estIOS && navigator.canShare?.({ files: [fichier] })) {
+    try {
+      await navigator.share({ files: [fichier] });
+      return messageCollection("Fichier créé. Gardez-le en lieu sûr : il contient toutes vos pièces.");
+    } catch (e) {
+      if (e.name === "AbortError") return; // partage annulé
+    }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(fichier);
+  a.download = fichier.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  messageCollection(`Fichier « ${fichier.name} » téléchargé. Gardez-le en lieu sûr : il contient toutes vos pièces.`);
+}
+
+// Relit un fichier de sauvegarde. Tout est vérifié : le fichier a pu être
+// modifié ou ne pas venir du site.
+function lireSauvegarde(texte) {
+  let data;
+  try { data = JSON.parse(texte); } catch { data = null; }
+  if (data?.format !== "or-en-direct" || !Array.isArray(data.collection)) throw new Error("Ce fichier n'est pas une sauvegarde de votre collection.");
+  if (data.version !== 1) throw new Error("Cette sauvegarde vient d'une version plus récente du site. Rechargez la page et réessayez.");
+  const cetteAnnee = new Date().getFullYear();
+  const lignes = data.collection.slice(0, 2000).map((l) => {
+    const qte = Number(l?.qte), prix = Number(l?.prix), annee = Number(l?.annee);
+    if (!COINS.some((c) => c.id === l?.id) || !Number.isInteger(qte) || qte < 1 || qte > 9999) return null;
+    return {
+      id: l.id, qte,
+      prix: prix > 0 && prix < 1e8 ? prix : null,
+      annee: Number.isInteger(annee) && annee >= ANNEE_MIN && annee <= cetteAnnee ? annee : null,
+    };
+  });
+  const valides = lignes.filter(Boolean);
+  if (!valides.length) throw new Error("Cette sauvegarde ne contient aucune pièce lisible.");
+  return { lignes: valides, ignorees: data.collection.length - valides.length };
+}
+
+const compter = (lignes) => { const n = lignes.reduce((a, l) => a + l.qte, 0); return `${n} pièce${n > 1 ? "s" : ""}`; };
+
+let sauvegardeLue = null; // en attente de votre choix : remplacer ou ajouter
+async function ouvrirSauvegarde(fichier) {
+  messageCollection("");
+  try {
+    if (fichier.size > 1e6) throw new Error("Ce fichier est trop gros pour être une sauvegarde de votre collection.");
+    sauvegardeLue = lireSauvegarde(await fichier.text());
+  } catch (e) {
+    return messageCollection(e.name === "Error" ? e.message : "Impossible de lire ce fichier.");
+  }
+  if (!etat.collection.length) return restaurer(false);
+  $("restaurer-texte").textContent = `La sauvegarde contient ${compter(sauvegardeLue.lignes)}. Votre collection actuelle en contient ${compter(etat.collection)}.`;
+  $("restaurer").showModal();
+}
+
+function restaurer(garderActuelles) {
+  const { lignes, ignorees } = sauvegardeLue;
+  etat.collection = garderActuelles ? [...etat.collection, ...lignes] : lignes;
+  enregistrerCollection();
+  afficher();
+  messageCollection(`${garderActuelles ? "Ajouté à votre collection" : "Collection restaurée"} : ${compter(lignes)}.` +
+    (ignorees ? ` Lignes illisibles ignorées : ${ignorees}.` : ""));
+}
+
 function afficherCollection() {
+  $("btn-sauvegarder").hidden = !etat.collection.length;
   const lignes = etat.collection.map((l, i) => ({ ...l, i, piece: COINS.find((c) => c.id === l.id) })).filter((l) => l.piece);
   $("collection-vide").hidden = lignes.length > 0;
   $("collection-total").hidden = !lignes.length;
@@ -867,6 +970,7 @@ async function afficherVerdict(piece) {
       <b>${gain >= 0 ? "gain" : "perte"} de ${fmt(Math.abs(gain))}</b>.</p>
     <p><b>Si vous achetez maintenant</b>, l'or doit monter d'environ <b>${fmtNb(seuil, 1)} %</b> pour couvrir les marges du négociant${chancesTxt ? ` : <b>${chancesTxt}</b> d'y arriver en un mois` : ""}. L'or se garde plutôt des années.</p>
     <p><b>Si vous vendez maintenant</b>, un négociant vous en donnerait environ <b>${fmt(reventeAujourdhui)}</b>.</p>
+    ${etat.series["1y"].ancien ? `<p><b>Calculé avec les cours du ${fmtMoment(etat.series["1y"].ancien)}</b>, faute de connexion.</p>` : ""}
     <p class="note">Un prix bas ne veut pas dire que l'or va remonter, ni un prix haut qu'il va baisser. ${piece.estimee ? " Poids d'or estimé par Claude, à vérifier." : ""}</p>`;
   requestAnimationFrame(() => setTimeout(() => { const pt = $("fourchette-point"); if (pt) pt.style.left = position * 100 + "%"; }, 50));
 }
@@ -989,6 +1093,16 @@ function demarrer() {
     afficher();
   });
 
+  $("btn-sauvegarder").addEventListener("click", sauvegarderCollection);
+  $("btn-restaurer").addEventListener("click", () => $("fichier-sauvegarde").click());
+  $("fichier-sauvegarde").addEventListener("change", (e) => {
+    const [f] = e.target.files;
+    if (f) ouvrirSauvegarde(f);
+    e.target.value = ""; // permet de rechoisir le même fichier
+  });
+  $("btn-remplacer").addEventListener("click", () => { $("restaurer").close(); restaurer(false); });
+  $("btn-completer").addEventListener("click", () => { $("restaurer").close(); restaurer(true); });
+
   // Marges
   const majPrimes = () => {
     enregistrerPrimes(etat.piece, { decote: +$("rg-decote").value, prime: +$("rg-prime").value });
@@ -1004,6 +1118,48 @@ function demarrer() {
   rafraichir();
   setInterval(() => { if (document.visibilityState === "visible") rafraichir(); }, RAFRAICHISSEMENT_MS);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") rafraichir(); });
+  // Sans connexion : on réessaie toutes les 15 s, et dès que le réseau revient
+  setInterval(() => { if (document.visibilityState === "visible" && (!etat.cours || etat.cours.ancien)) rafraichir(); }, 15_000);
+  addEventListener("online", rafraichir);
+  addEventListener("offline", rafraichir);
+  brancherInstallation();
+}
+
+// =====================================================================
+//  APPLI INSTALLABLE ET HORS LIGNE (Workbox)
+//  Workbox fabrique sw.js pendant la construction du site (scripts/vendor.mjs).
+//  Ce fichier garde la page sur le téléphone, pour l'ouvrir sans réseau.
+// =====================================================================
+function brancherInstallation() {
+  // Pas sur http://localhost : en modifiant le code, vous verriez l'ancienne version.
+  // Pour essayer le mode hors ligne en local : http://127.0.0.1:3000
+  if ("serviceWorker" in navigator && location.hostname !== "localhost") {
+    const dejaInstalle = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (dejaInstalle) $("nouvelle-version").hidden = false; // une mise à jour vient d'arriver
+    });
+    navigator.serviceWorker.register("/sw.js").then((reg) => {
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); });
+    }).catch((e) => console.warn("Mode hors ligne indisponible :", e));
+  }
+  $("btn-maj").addEventListener("click", () => location.reload());
+
+  // Bouton « Installer » : Android et ordinateur le proposent eux-mêmes ;
+  // sur iPhone il n'existe pas de bouton, on explique comment faire.
+  if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) return;
+  if (estIOS) { $("installer").hidden = false; $("installer-ios").hidden = false; return; }
+  let invitation = null;
+  addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    invitation = e;
+    $("installer").hidden = $("btn-installer").hidden = false;
+  });
+  $("btn-installer").addEventListener("click", async () => {
+    await invitation?.prompt();
+    invitation = null; // une invitation ne sert qu'une fois
+    $("installer").hidden = true;
+  });
+  addEventListener("appinstalled", () => { $("installer").hidden = true; });
 }
 
 demarrer();

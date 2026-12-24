@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Or en direct",
+  "short_name": "Or en direct",
+  "description": "Valeur en direct des pièces d'or en euros ou francs suisses",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0e1a36",
+  "theme_color": "#0e1a36",
+  "icons": [
+    { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icones/icone-pleine-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
