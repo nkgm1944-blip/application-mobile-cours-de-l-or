@@ -385,7 +385,7 @@ function choisirPiece(id) {
 // Recherche avec Fuse.js : tolère les fautes de frappe (« krugerand »),
 // les accents et les majuscules. Le nom compte plus que le reste.
 const fuse = new Fuse(COINS, {
-  keys: [{ name: "nom", weight: 3 }, { name: "motsCles", weight: 2 }, "pays", "id"],
+  keys: [{ name: "nom", weight: 3 }, { name: "motsCles", weight: 2 }, "pays", "id", { name: "avers", weight: 0.5 }, { name: "revers", weight: 0.5 }],
   threshold: 0.35,
   ignoreLocation: true,
   ignoreDiacritics: true,
@@ -438,10 +438,12 @@ function brancherPhotos() {
       photos[face] = dataUrl.split(",")[1];
       $("apercu-" + face).src = dataUrl;
       $("apercu-" + face).hidden = false;
-      $("btn-identifier").disabled = !(photos.avers && photos.revers);
+      majBoutonIdentifier();
     });
   }
+  $("btn-guide").addEventListener("click", ouvrirGuide);
   $("btn-identifier").addEventListener("click", async () => {
+    if (!iaActive) return ouvrirGuide(); // gratuit : guide de reconnaissance
     const zone = $("resultat-id");
     zone.hidden = false;
     zone.textContent = "Analyse des photos…";
@@ -461,11 +463,82 @@ function brancherPhotos() {
     } catch (e) {
       zone.textContent = e.message;
     } finally {
-      $("btn-identifier").disabled = false;
+      majBoutonIdentifier();
       $("photos").classList.remove("scan");
     }
   });
 }
+// Photos prises (pour la fiche) : celles qui existent seulement
+const photosPrises = () => ({
+  avers: $("apercu-avers").hidden ? null : $("apercu-avers").src,
+  revers: $("apercu-revers").hidden ? null : $("apercu-revers").src,
+});
+
+// Reconnaissance automatique par Claude : seulement si une clé est configurée
+// sur le serveur (payant). Sinon, le guide gratuit est utilisé.
+let iaActive = false;
+async function verifierIA() {
+  try {
+    const r = await fetch("/api/identify");
+    iaActive = r.ok && (await r.json()).active === true;
+  } catch { iaActive = false; }
+  $("btn-guide").hidden = !iaActive;
+  majBoutonIdentifier();
+}
+function majBoutonIdentifier() {
+  const b = $("btn-identifier");
+  b.textContent = iaActive ? "Reconnaître automatiquement" : "Trouver ma pièce";
+  b.disabled = iaActive && !(photos.avers && photos.revers);
+}
+
+// ---------------------------------------------------------------------
+//  GUIDE DE RECONNAISSANCE (gratuit) : taille, pays, motif gravé
+// ---------------------------------------------------------------------
+const TAILLES = [
+  { nom: "Moins de 20 mm", min: 0, max: 20 },
+  { nom: "20 à 23 mm", min: 20, max: 23.5 },
+  { nom: "24 à 30 mm", min: 23.5, max: 30.5 },
+  { nom: "Plus de 30 mm", min: 30.5, max: 99 },
+];
+const PAYS = [...new Set(COINS.map((c) => c.pays))];
+const filtre = { taille: null, pays: null };
+const fuseMotifs = new Fuse(COINS, {
+  keys: [{ name: "nom", weight: 2 }, "motsCles", "avers", "revers", "pays"],
+  threshold: 0.35, ignoreLocation: true, ignoreDiacritics: true,
+});
+
+function puces(zone, valeurs, cle) {
+  zone.innerHTML = valeurs.map((v, i) => `<button type="button" data-i="${i}" aria-pressed="${filtre[cle] === i}">${echapper(v)}</button>`).join("");
+}
+function afficherGuide() {
+  puces($("puces-taille"), TAILLES.map((t) => t.nom), "taille");
+  puces($("puces-pays"), PAYS, "pays");
+  const motif = $("guide-motif").value.trim();
+  // mot court (« coq ») : recherche exacte ; mot long : tolère les fautes de frappe
+  const sansAccent = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  let liste = !motif ? COINS
+    : motif.length <= 4 ? COINS.filter((c) => sansAccent([c.nom, c.motsCles, c.avers, c.revers, c.pays].join(" ")).includes(sansAccent(motif)))
+    : fuseMotifs.search(motif).map((r) => r.item);
+  if (filtre.taille !== null) { const t = TAILLES[filtre.taille]; liste = liste.filter((c) => c.diametre >= t.min && c.diametre < t.max); }
+  if (filtre.pays !== null) liste = liste.filter((c) => c.pays === PAYS[filtre.pays]);
+  $("guide-nb").textContent = liste.length
+    ? `${liste.length} pièce${liste.length > 1 ? "s" : ""} possible${liste.length > 1 ? "s" : ""}. Comparez les motifs avec votre pièce.`
+    : "Aucune pièce ne correspond. Retirez un critère.";
+  $("guide-liste").innerHTML = liste.map((c) => `
+    <li><button data-id="${c.id}">
+      <span class="mini">${echapper(c.face)}</span>
+      <span><b>${echapper(c.nom)}</b><small>${fmtNb(c.diametre, 1)} mm, ${echapper(c.pays)}, ${echapper(c.annees)}</small>
+        <small>Face : ${echapper(c.avers)}. Pile : ${echapper(c.revers)}.</small></span>
+    </button></li>`).join("");
+}
+function ouvrirGuide() {
+  const ph = photosPrises();
+  $("guide-photos").innerHTML = [ph.avers, ph.revers].filter(Boolean).map((src) => `<img src="${src}" alt="Votre photo">`).join("");
+  afficherGuide();
+  $("guide").showModal();
+  $("guide").scrollTop = 0;
+}
+
 const echapper = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // =====================================================================
@@ -599,8 +672,8 @@ function ouvrirFiche(source, photosFiche = null) {
 
   // --- Les deux côtés : vos photos, sinon un dessin ---
   const dessin = (gros, petit) => `<span><span class="gros">${echapper(gros)}</span><small>${echapper(petit || "")}</small></span>`;
-  $("cote-avant").innerHTML = photosFiche ? `<img src="${photosFiche.avers}" alt="Côté face de votre pièce">` : dessin(piece.face || "OR", piece.avers);
-  $("cote-arriere").innerHTML = photosFiche ? `<img src="${photosFiche.revers}" alt="Côté pile de votre pièce">` : dessin(piece.pays || "", piece.revers);
+  $("cote-avant").innerHTML = photosFiche?.avers ? `<img src="${photosFiche.avers}" alt="Côté face de votre pièce">` : dessin(piece.face || "OR", piece.avers);
+  $("cote-arriere").innerHTML = photosFiche?.revers ? `<img src="${photosFiche.revers}" alt="Côté pile de votre pièce">` : dessin(piece.pays || "", piece.revers);
   $("piece3d").classList.remove("retournee");
 
   // --- Titre ---
@@ -716,7 +789,26 @@ function demarrer() {
   });
   $("fiche").addEventListener("click", (e) => { if (e.target.id === "fiche") e.target.close(); });
   $("fiche-ajouter").addEventListener("click", () => { $("fiche").close(); if (pieceFiche) ouvrirAjout(pieceFiche.id); });
-  $("nb-modeles").textContent = COINS.length + " modèles reconnus.";
+  $("nb-modeles").textContent = COINS.length + " modèles au catalogue.";
+  verifierIA();
+  // Guide : puces (on retouche une puce pour la désactiver), motif, choix d'une pièce
+  for (const [zone, cle] of [["puces-taille", "taille"], ["puces-pays", "pays"]]) {
+    $(zone).addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-i]");
+      if (!b) return;
+      filtre[cle] = filtre[cle] === +b.dataset.i ? null : +b.dataset.i;
+      afficherGuide();
+    });
+  }
+  $("guide-motif").addEventListener("input", afficherGuide);
+  $("guide").addEventListener("click", (e) => { if (e.target.id === "guide") e.target.close(); });
+  $("guide-liste").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-id]");
+    if (!b) return;
+    $("guide").close();
+    const ph = photosPrises();
+    ouvrirFiche(COINS.find((c) => c.id === b.dataset.id), ph.avers || ph.revers ? ph : null);
+  });
   $("recherche").addEventListener("input", afficherListe);
   $("recherche").addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;

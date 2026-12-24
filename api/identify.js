@@ -68,6 +68,8 @@ function repondre(res, code, obj) {
 }
 
 export default async function handler(req, res) {
+  // GET : la page demande simplement si la reconnaissance automatique est active
+  if (req.method === "GET") return repondre(res, 200, { active: Boolean(process.env.ANTHROPIC_API_KEY) });
   if (req.method !== "POST") return repondre(res, 405, { erreur: "Méthode non autorisée" });
   if (!process.env.ANTHROPIC_API_KEY) {
     return repondre(res, 503, { erreur: "Identification photo non configurée (clé API absente)" });

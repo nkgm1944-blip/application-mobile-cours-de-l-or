@@ -10,7 +10,9 @@ Vreneli, Souverain, Krugerrand, Philharmonique, American Eagle, 20 francs belges
 - Courbe 24 h / 1 semaine / 1 mois / 1 an : glissez le doigt pour voir le prix à chaque instant.
 - Fiche de chaque pièce : caractéristiques, prix chez un négociant, et un indicateur
   « plutôt acheter / plutôt vendre » calculé sur le cours des 12 derniers mois.
-- Reconnaissance par photo (côté face et côté pile) avec Claude, puis fiche animée.
+- Reconnaissance gratuite : photographiez la pièce, puis trouvez-la par taille, pays ou motif
+  gravé ; la fiche animée s'ouvre avec vos photos. (Reconnaissance automatique par Claude
+  possible en option, payante : voir l'étape 3.)
 - Ma collection : valeur de votre stock, plus-value, et impôt à la revente
   (taxe forfaitaire de 11,5 % ou régime des plus-values).
 - Mode sombre ou clair.
@@ -100,7 +102,9 @@ code) et Vercel (qui le met en ligne).
 
 À ce stade, tout fonctionne sauf l'identification photo, qui demande une clé API.
 
-### Étape 3 (facultative) : activer l'identification photo
+### Étape 3 (facultative et payante) : reconnaissance automatique par Claude
+
+Sans cette étape, le site reste 100 % gratuit et utilise le guide de reconnaissance.
 
 1. Allez sur **platform.claude.com**, créez un compte, ajoutez quelques euros de crédit
    (*Billing*).

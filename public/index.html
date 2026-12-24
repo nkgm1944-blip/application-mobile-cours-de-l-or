@@ -114,8 +114,8 @@
 
     <!-- Identification par photo -->
     <section class="bloc">
-      <h2>Reconnaître ma pièce en photo</h2>
-      <p class="note">Photographiez les deux côtés, à plat et bien éclairés. <span id="nb-modeles"></span></p>
+      <h2>Reconnaître ma pièce</h2>
+      <p class="note">Photographiez les deux côtés (facultatif), puis trouvez-la en quelques touches. <span id="nb-modeles"></span></p>
       <div id="photos" class="photos">
         <label class="photo">
           <input id="ph-avers" type="file" accept="image/*" capture="environment">
@@ -126,7 +126,8 @@
           <img id="apercu-revers" alt="" hidden><span>Côté pile</span>
         </label>
       </div>
-      <button id="btn-identifier" class="bouton" disabled>Reconnaître la pièce</button>
+      <button id="btn-identifier" class="bouton">Trouver ma pièce</button>
+      <button id="btn-guide" class="lien" hidden>Ou la chercher moi-même</button>
       <div id="resultat-id" class="resultat" hidden></div>
     </section>
 
@@ -146,6 +147,23 @@
     <ul id="liste-pieces"></ul>
     <p id="aucun-resultat" class="note" hidden>Aucune pièce ne correspond. Essayez un autre mot
       ou la reconnaissance par photo.</p>
+    <button class="lien" onclick="this.closest('dialog').close()">Fermer</button>
+  </dialog>
+
+  <!-- Guide de reconnaissance (gratuit, sans intelligence artificielle) -->
+  <dialog id="guide" class="feuille" aria-labelledby="guide-titre">
+    <div class="poignee"></div>
+    <h2 id="guide-titre">Trouver ma pièce</h2>
+    <div id="guide-photos" class="guide-photos"></div>
+    <p class="guide-question">Sa taille, mesurée avec une règle</p>
+    <div id="puces-taille" class="puces"></div>
+    <p class="guide-question">Son pays</p>
+    <div id="puces-pays" class="puces"></div>
+    <p class="guide-question">Un mot ou un motif gravé</p>
+    <input id="guide-motif" class="recherche" type="search" placeholder="coq, aigle, Helvetia, springbok…"
+           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <p id="guide-nb" class="note"></p>
+    <ul id="guide-liste"></ul>
     <button class="lien" onclick="this.closest('dialog').close()">Fermer</button>
   </dialog>
 

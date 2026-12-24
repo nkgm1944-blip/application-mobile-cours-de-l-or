@@ -314,6 +314,27 @@ footer { margin-top: 20px; }
 #liste-pieces .actif { color: var(--or-texte); }
 #liste-pieces .px { font-weight: 600; }
 
+/* ---------- Guide de reconnaissance ---------- */
+.guide-photos { display: flex; gap: 10px; justify-content: center; }
+.guide-photos img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 2px solid var(--or); }
+.guide-question { margin: 16px 0 8px; font-weight: 600; font-size: 15px; }
+.puces { display: flex; flex-wrap: wrap; gap: 8px; }
+.puces button {
+  border: 1px solid var(--trait); background: var(--bloc); border-radius: 999px;
+  padding: 7px 13px; font-size: 14px; transition: background-color .2s, color .2s;
+}
+.puces button[aria-pressed="true"] { background: var(--or); border-color: var(--or); color: var(--sur-or); font-weight: 600; }
+#guide-liste { list-style: none; margin: 8px 0 0; padding: 0; }
+#guide-liste button {
+  width: 100%; display: flex; gap: 12px; align-items: flex-start; text-align: left;
+  padding: 12px 2px; background: none; border: 0; border-bottom: 1px solid var(--trait);
+}
+#guide-liste .mini {
+  flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle, #f7d36b 0 60%, #b8862b 61% 100%); color: #6b4710; font-size: 9px; font-weight: 800;
+}
+#guide-liste small { display: block; color: var(--doux); font-size: 13px; line-height: 1.35; margin-top: 2px; }
+
 /* ---------- Bouton fiche ---------- */
 .bouton-fiche {
   margin-top: 14px; padding: 10px 16px; border-radius: 999px;
